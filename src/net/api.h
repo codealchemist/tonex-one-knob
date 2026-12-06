@@ -29,6 +29,11 @@ struct Client {
 };
 
 void setSimulator(bool sim);
+// What the knob's pedal port is doing ("Waiting for ToneX One", "Not a ToneX
+// One (1234:5678)"...): sent in every state as link.usb. A change of it
+// alone is pushed to clients too (net.cpp).
+void setLinkStatus(const char* (*status)());
+const char* linkStatus();
 std::string meta();
 std::string state(const tonex::Model& m);
 // Handles one message; appends complete reply messages to `out`.

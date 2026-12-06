@@ -184,6 +184,10 @@ std::string error(const char* msg) {
 
 void setSimulator(bool sim) { gSim = sim; }
 
+const char* (*gLinkStatus)() = nullptr;
+void setLinkStatus(const char* (*status)()) { gLinkStatus = status; }
+const char* linkStatus() { return gLinkStatus ? gLinkStatus() : ""; }
+
 std::string meta() {
   Json j;
   j.open('{');
@@ -219,6 +223,15 @@ std::string state(const Model& m) {
   j.key("phase").v(phaseName(m.phase));
   j.key("ready").vb(m.ready());
   j.key("sim").vb(gSim);
+  // How far the pedal link got, for the app's status and diagnostics.
+  j.key("link").open('{');
+  j.key("usb").v(linkStatus());
+  j.key("names").v(m.namesLoaded);
+  j.key("rx").v(m.framesRx);
+  j.key("err").v(m.frameErrors);
+  j.key("unk").v(m.unknownMsgs);
+  j.key("up").v(millis() / 1000);
+  j.close('}');
   j.key("names").open('[');
   for (int i = 0; i < kNumPresets; i++) j.v(m.nameKnown[i] ? m.names[i] : "");
   j.close(']');

@@ -124,6 +124,7 @@ struct ApiPort {
   bool inLine = false;
   bool live = false;
   uint32_t seen = ~0u;
+  std::string link;  // api::linkStatus() last sent
   api::Client client;
 };
 ApiPort gUsbApi{&Serial}, gUartApi{&Serial0};
@@ -159,8 +160,10 @@ void pollConsole(ApiPort& p) {
   }
   if (p.live) {
     static tonex::Model m;
-    if (client::snapshot(m, p.seen)) {
+    const bool linkChanged = p.link != api::linkStatus();
+    if (client::snapshot(m, linkChanged ? ~0u : p.seen)) {
       p.seen = m.version;
+      p.link = api::linkStatus();
       apiWrite(p, api::state(m));
     }
   }
@@ -194,6 +197,7 @@ void setup() {
   client::start(gTransport);
   heapMark("transport");
   api::setSimulator(dev);
+  api::setLinkStatus(dev ? []() { return "Simulator"; } : &UsbTransport::status);
   net::start();
   heapMark("net");
   ui::init({dev ? "Simulator" : "USB host", dev});

@@ -6,6 +6,7 @@ import { SLOTS } from "../api/types";
 import { tones } from "../lib/color";
 import { presetNo } from "../lib/format";
 import { back } from "../lib/route";
+import { PedalStatus } from "./PedalStatus";
 import { ViewHeader } from "./ViewHeader";
 
 export function PresetsView({ store, slot }: { store: Store; slot: number }) {
@@ -24,9 +25,7 @@ export function PresetsView({ store, slot }: { store: Store; slot: number }) {
       <ViewHeader title={`Load into slot ${SLOTS[slot]}`} viewKey={slot} scrollTop={false} />
       <div class="wrap narrow">
         {!listed || !st?.slots ? (
-          <div class="banner">
-            {st?.phase === "disconnected" ? "The pedal isn't connected to the knob." : "Syncing with the pedal..."}
-          </div>
+          <PedalStatus store={store} fallback="Loading..." />
         ) : (
           <div class="plist">
             {st.names.map((name, i) => {

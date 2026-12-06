@@ -7,6 +7,7 @@ import { presetNo } from "../lib/format";
 import { Chain } from "./Chain";
 import { Control } from "./Control";
 import { GearIcon } from "./icons";
+import { PedalStatus } from "./PedalStatus";
 
 const SLOT_COLOR = ["#ff7a1a", "#29a8ff", "#b57bff"];
 
@@ -18,17 +19,12 @@ interface Props {
 
 export function MainView({ store, onPresets, onSettings }: Props) {
   const { st, meta } = store;
-  const ready = store.ready;
   return (
     <section>
       <Header store={store} onSettings={onSettings} />
       <div class="wrap layout">
         <div class="col">
-          {st && !ready && (
-            <div class="banner">
-              {st.phase === "disconnected" ? "The pedal isn't connected to the knob." : "Syncing with the pedal..."}
-            </div>
-          )}
+          <PedalStatus store={store} />
           <Slots store={store} onPresets={onPresets} />
           <PresetCard store={store} onPresets={onPresets} />
           <h2>Volume</h2>

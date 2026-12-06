@@ -50,12 +50,30 @@ export interface BlockState {
   p: number[];
 }
 
+/** How far the knob got with the pedal (its USB port), for status and
+ * diagnostics. */
+export interface LinkInfo {
+  /** the pedal port: "Waiting for ToneX One", "Not a ToneX One (1234:5678)",
+   * "ToneX One connected", "Simulator"... */
+  usb: string;
+  /** preset names read so far (0..20) */
+  names: number;
+  /** frames from the pedal, broken frames, messages not understood */
+  rx: number;
+  err: number;
+  unk: number;
+  /** knob uptime, seconds */
+  up: number;
+}
+
 export interface State {
   type: "state";
   v: number;
   phase: string;
   ready: boolean;
   sim: boolean;
+  /** firmware from 0.2.0 on */
+  link?: LinkInfo;
   names: string[];
   colors: string[];
   // Present once the pedal's state is known:
@@ -89,4 +107,5 @@ export type Outgoing =
   | { cmd: "slot"; slot: number }
   | { cmd: "load"; slot: number; preset: number }
   | { cmd: "meta" }
+  | { cmd: "state" }
   | { cmd: "resync" };

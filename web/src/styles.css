@@ -190,6 +190,15 @@ header + .wrap.narrow { padding-top: 14px; }
   margin-top: 14px; padding: 12px 14px; border-radius: 14px; background: #2a1d05; color: var(--warn);
   font-weight: 600;
 }
+.banner .bdetail { margin-top: 4px; font-weight: 500; color: var(--text); font-size: 15px; }
+.banner .bprogress { margin-top: 10px; height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; }
+.banner .bprogress > div { height: 100%; background: var(--warn); transition: width .3s; }
+.raw { margin-top: 14px; color: var(--muted); }
+.raw summary { cursor: pointer; font-weight: 600; padding: 6px 2px; }
+.raw pre {
+  margin: 8px 0 0; padding: 12px; border-radius: 12px; background: var(--surface); color: var(--text);
+  font-size: 13px; white-space: pre-wrap; word-break: break-all; -webkit-user-select: text; user-select: text;
+}
 .toast {
   position: fixed; left: 50%; bottom: calc(24px + var(--safe-b)); transform: translateX(-50%) translateY(20px);
   background: var(--surface2); border: 2px solid var(--mark, var(--accent)); padding: 12px 18px; border-radius: 14px;

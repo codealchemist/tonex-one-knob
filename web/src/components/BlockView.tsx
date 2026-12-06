@@ -5,6 +5,7 @@ import { useRef } from "preact/hooks";
 import type { Store } from "../api/store";
 import { tones } from "../lib/color";
 import { Control } from "./Control";
+import { PedalStatus } from "./PedalStatus";
 import { ViewHeader } from "./ViewHeader";
 
 export function BlockView({ store, tag }: { store: Store; tag: string }) {
@@ -56,9 +57,7 @@ export function BlockView({ store, tag }: { store: Store; tag: string }) {
       />
       <div class="wrap narrow">
         {!meta || !params || !bs ? (
-          <div class="banner">
-            {st?.phase === "disconnected" ? "The pedal isn't connected to the knob." : "Syncing with the pedal..."}
-          </div>
+          <PedalStatus store={store} fallback="Loading..." />
         ) : !bd ? (
           <div class="banner">No block "{tag}" in the signal chain.</div>
         ) : (

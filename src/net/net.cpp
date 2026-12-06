@@ -13,6 +13,7 @@
 #include <esp_http_server.h>
 #include <esp_mac.h>
 #include <esp_wifi.h>
+#include <host/ble_hs.h>
 #include <host/ble_store.h>
 
 #include <atomic>
@@ -238,6 +239,7 @@ std::atomic<bool> gBleConn{false};
 std::atomic<uint32_t> gPasskey{0};
 std::atomic<uint16_t> gMtu{23};
 std::atomic<bool> gBleWantState{false};
+std::atomic<bool> gBleSubscribed{false};  // the phone listens to TX notifications
 std::string gBleRx;                     // under gLock
 std::vector<std::string> gBleInbox;     // complete messages, under gLock
 
@@ -268,6 +270,7 @@ class ServerCb : public BLEServerCallbacks {
   }
   void onDisconnect(BLEServer*, ble_gap_conn_desc*) override {
     gBleConn = false;
+    gBleSubscribed = false;
     gPasskey = 0;
     {
       Lock l;
@@ -314,19 +317,40 @@ class RxCb : public BLECharacteristicCallbacks {
 
 class TxCb : public BLECharacteristicCallbacks {
   void onSubscribe(BLECharacteristic*, ble_gap_conn_desc*, uint16_t subValue) override {
+    gBleSubscribed = subValue != 0;
     if (subValue) gBleWantState = true;  // a new subscriber gets everything
   }
 };
 
+// One notification; retried while the stack has no room for it. The
+// library's notify() logs a refused notification and drops it, which cut
+// messages in two (the phone then can't parse either half).
+bool bleNotify(uint16_t conn, const uint8_t* data, size_t n) {
+  for (int attempt = 0; attempt < 40; attempt++) {  // up to ~200 ms
+    if (!gBleConn) return false;
+    os_mbuf* om = ble_hs_mbuf_from_flat(data, n);
+    if (om) {
+      const int rc = ble_gatts_notify_custom(conn, gTx->getHandle(), om);  // takes om either way
+      if (rc == 0) return true;
+      if (rc == BLE_HS_ENOTCONN) return false;
+    }
+    delay(5);  // let the controller send what it holds
+  }
+  logf(TAG, "BLE notification dropped: the link is stuck");
+  return false;
+}
+
 void bleSend(const std::string& msg) {
-  if (!gTx || !gBleConn) return;
+  if (!gTx || !gBleConn || !gBleSubscribed) return;
+  const uint16_t conn = gBleServer->getConnId();
+  ble_gap_conn_desc desc;
+  // The characteristics need an encrypted link (paired); before that, nothing.
+  if (ble_gap_conn_find(conn, &desc) != 0 || !desc.sec_state.encrypted) return;
   const size_t chunk = std::max<size_t>(20, gMtu.load() - 3);
   std::string s = msg + "\n";
   for (size_t i = 0; i < s.size(); i += chunk) {
     const size_t n = std::min(chunk, s.size() - i);
-    gTx->setValue(reinterpret_cast<uint8_t*>(&s[i]), n);
-    gTx->notify();
-    delay(4);  // let the controller's buffers drain on long messages
+    if (!bleNotify(conn, reinterpret_cast<const uint8_t*>(&s[i]), n)) return;  // the rest is useless
   }
 }
 
@@ -403,6 +427,7 @@ void task(void*) {
   uint32_t seen = ~0u;
   uint32_t lastPush = 0;
   bool pending = false;
+  std::string lastLink;
   api::Client bleClient;
   bleClient.authed = true;  // the link itself is authenticated
   while (true) {
@@ -426,8 +451,12 @@ void task(void*) {
     }
 
     // State to every client when the model changes, at most ~12 per second.
-    if (client::snapshot(m, seen)) {
+    // ...or when only the pedal port's status changed (no pedal: the model
+    // doesn't change, but "Not a ToneX One" does).
+    const bool linkChanged = lastLink != api::linkStatus();
+    if (client::snapshot(m, linkChanged ? ~0u : seen)) {
       seen = m.version;
+      lastLink = api::linkStatus();
       pending = true;
     }
     if (pending && millis() - lastPush > 80 && (gAuthedWs > 0 || gBleConn)) {

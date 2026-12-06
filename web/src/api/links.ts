@@ -14,6 +14,9 @@ export interface Link {
 type OnMessage = (msg: Incoming) => void;
 type OnClose = () => void;
 
+/** What arrived over the current and earlier links, for diagnostics. */
+export const linkStats = { messages: 0, lost: 0, lastAt: 0 };
+
 function parse(text: string, onMessage: OnMessage) {
   let msg: Incoming;
   try {
@@ -22,8 +25,11 @@ function parse(text: string, onMessage: OnMessage) {
     // A message cut short (a lost Bluetooth notification): the app asks
     // again for what it misses.
     console.warn(`dropped a message that isn't JSON (${text.length} bytes): ${text.slice(0, 60)}`);
+    linkStats.lost++;
     return;
   }
+  linkStats.messages++;
+  linkStats.lastAt = Date.now();
   onMessage(msg);
 }
 

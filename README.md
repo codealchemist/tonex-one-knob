@@ -256,8 +256,16 @@ sh tools/test_protocol.sh
 Open the port at 115200 and press `h`. Keys: `[` `]` turn, `{` `}` fast
 turn, `p` press, `P` long press, `b` back, `B` bypass, `s` screenshot,
 `m` model dump, `i` encoder pin levels, `u` unplug/replug the simulated
-pedal, `k` turn a knob on the simulated pedal, `r` reboot. The same keys
-work on the UART console in host mode.
+pedal, `k` turn a knob on the simulated pedal, `l` list Bluetooth paired
+devices, `X` forget them all, `r` reboot. The same keys work on the UART
+console in host mode.
+
+**Pedal link diagnostics** in the app: *Pedal settings › Diagnostics*
+shows what the knob's pedal port sees (`Waiting for ToneX One`, `Not a
+ToneX One (VID:PID)`...), how far reading the pedal got, frame and error
+counts, and messages lost on the way to the phone. *Copy diagnostics*
+(or *Raw data*) gives the same as JSON. Until the pedal is ready, every
+view says which stage it's at instead of "Syncing".
 
 Lines starting with `@` are JSON API messages (`@{"cmd":"hello"}`), so
 the phone app can run on the computer against the real firmware, without
