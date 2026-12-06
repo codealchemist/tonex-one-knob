@@ -236,6 +236,10 @@ bool gBleUp = false;
 BLEServer* gBleServer = nullptr;
 BLECharacteristic* gTx = nullptr;
 std::atomic<bool> gBleConn{false};
+os_mempool gBlePoolMem;  // the larger pool for outgoing packets (enlargeBlePool)
+os_mbuf_pool gBlePool;
+bool gBlePoolOurs = false;
+
 std::atomic<uint32_t> gPasskey{0};
 std::atomic<uint16_t> gMtu{23};
 std::atomic<bool> gBleSubscribed{false};  // the phone listens to TX notifications
@@ -328,9 +332,18 @@ class TxCb : public BLECharacteristicCallbacks {
 // One notification; retried while the stack has no room for it. The
 // library's notify() logs a refused notification and drops it, which cut
 // messages in two (the phone then can't parse either half).
+// Notifications leave kReplyReserve blocks of the pool free: the stack's
+// replies to the phone's requests come from the same pool, and a long
+// message (the ~10 KB control list) would otherwise take it all.
+constexpr int kReplyReserve = 12;
+
 bool bleNotify(uint16_t conn, const uint8_t* data, size_t n) {
-  for (int attempt = 0; attempt < 40; attempt++) {  // up to ~200 ms
+  for (int attempt = 0; attempt < 100; attempt++) {  // up to ~500 ms
     if (!gBleConn) return false;
+    if (gBlePoolOurs && gBlePoolMem.mp_num_free < kReplyReserve) {
+      delay(5);  // the controller is still sending earlier ones
+      continue;
+    }
     os_mbuf* om = ble_hs_mbuf_from_flat(data, n);
     if (om) {
       const int rc = ble_gatts_notify_custom(conn, gTx->getHandle(), om);  // takes om either way
@@ -357,10 +370,47 @@ void bleSend(const std::string& msg) {
   }
 }
 
+// NimBLE takes every outgoing ATT packet (replies, notifications) from the
+// first msys pool large enough, with no fallback: the core's build makes that
+// one 12 blocks, and a Mac's connection burst (service discovery, encryption,
+// subscriptions) can empty it. A reply then fails ("ble_att_svr_pkt rc=6"),
+// the Mac's discovery stalls and the app hangs on "Connecting...". A larger
+// pool registered ahead of the core's takes their place; theirs stay behind it.
+void enlargeBlePool() {
+  constexpr int kBlocks = 48;
+  constexpr int kBlockSize = 320;  // as the core's larger pool: mbuf header + data
+  os_mbuf* a = os_msys_get_pkthdr(0, 0);    // from the first (small) pool
+  os_mbuf* b = os_msys_get_pkthdr(260, 0);  // from the larger one
+  os_mbuf_pool* small = a ? a->om_omp : nullptr;
+  os_mbuf_pool* large = b ? b->om_omp : nullptr;
+  if (a) os_mbuf_free_chain(a);
+  if (b) os_mbuf_free_chain(b);
+  if (!small || !large || small == large) {
+    logf(TAG, "BLE pool: core pools not found, keeping them");
+    return;
+  }
+  void* mem = heap_caps_calloc(1, OS_MEMPOOL_BYTES(kBlocks, kBlockSize), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  if (!mem || os_mempool_init(&gBlePoolMem, kBlocks, kBlockSize, static_cast<os_membuf_t*>(mem), "knob_msys") != 0 ||
+      os_mbuf_pool_init(&gBlePool, &gBlePoolMem, kBlockSize, kBlocks) != 0) {
+    logf(TAG, "BLE pool: no memory for a larger one");
+    free(mem);
+    return;
+  }
+  // Order: ours (data 304 bytes) first, as nothing smaller precedes it; then
+  // the core's, which os_msys_register() appends after it.
+  os_msys_reset();
+  os_msys_register(&gBlePool);
+  os_msys_register(small);
+  os_msys_register(large);
+  gBlePoolOurs = true;
+  logf(TAG, "BLE pool: %d blocks for outgoing packets (was %d)", kBlocks, small->omp_pool->mp_num_blocks);
+}
+
 void bleStart() {
   if (gBleUp) return;
   if (!gBleInit) {
     BLEDevice::init(gBleName);
+    enlargeBlePool();
     BLEDevice::setMTU(247);
     BLEDevice::setSecurityCallbacks(new SecurityCb());
     BLESecurity* sec = new BLESecurity();
@@ -435,6 +485,7 @@ void task(void*) {
   bleClient.authed = true;  // the link itself is authenticated
   while (true) {
     if (gDns) gDns->processNextRequest();
+
 
     // Bluetooth commands (writes are queued by the BLE host task).
     std::vector<std::string> inbox;
