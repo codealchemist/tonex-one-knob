@@ -161,3 +161,9 @@ Checks, in a scratch directory first:
 |---|---|---|---|
 | Node **22.23.5** (latest 22.x, LTS "Jod", released 2026-11-11, a security release) | host | already installed with nvm (Homebrew nvm, which checks downloads against nodejs.org's SHASUMS256) | Existing tool; not re-installed. `build-web.sh` and `deploy-netlify.sh` switch to it through `tools/use-node.sh`; Netlify reads `.nvmrc`. The app builds byte-identical under Node 22 and 24. |
 
+
+### 2026-12-06 — ESP-IDF USB enumerator vendored (`src/tonex/idf_enum/`)
+
+| Item | Runs on | Source | Result |
+|---|---|---|---|
+| ESP-IDF **v5.5.5** `components/usb/enum.c` and `private_include/{enum,hcd,hub,usb_private,usbh}.h` | ESP32 (compiled into the firmware) | `raw.githubusercontent.com/espressif/esp-idf/v5.5.5/…`; the tag object (ff1bac0a) points to commit b774170ff46, the commit the pinned core's `esp-idf` line in `versions.txt` names, so it is the source of the `libusb.a` we already link | Read: the enumeration state machine and the control requests it sends; no network, storage or crypto code, no I/O beyond the USB host stack's own calls. One change: the enumerator's descriptor limit, 256 → 2048 bytes. Apache-2.0 header kept. A version check stops the build if the core's IDF changes. |
