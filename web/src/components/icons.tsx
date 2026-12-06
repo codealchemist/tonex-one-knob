@@ -24,15 +24,3 @@ export function BackIcon() {
     </svg>
   );
 }
-
-/** A small amp: the amp look button. */
-export function AmpIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-      <rect x="3" y="5" width="18" height="15" rx="2" />
-      <path d="M3 10h18M6 13.5h12M6 16.5h12M9 2.5h6" stroke-linecap="round" />
-      <circle cx="7" cy="7.5" r=".6" fill="currentColor" />
-      <circle cx="10.5" cy="7.5" r=".6" fill="currentColor" />
-    </svg>
-  );
-}

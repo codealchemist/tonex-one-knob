@@ -4,7 +4,6 @@ import { tones } from "../lib/color";
 import { go, useRoute } from "../lib/route";
 import { BlockView } from "./BlockView";
 import { ConnectView } from "./ConnectView";
-import { LookView } from "./LookView";
 import { MainView } from "./MainView";
 import { PresetsView } from "./PresetsView";
 import { SettingsView } from "./SettingsView";
@@ -41,13 +40,11 @@ export function App() {
               store={store}
               onPresets={() => openPresets(store.st?.current ?? 0)}
               onSettings={() => go({ name: "settings" })}
-              onLook={() => go({ name: "look" })}
             />
           </div>
           {route.name === "presets" && <PresetsView store={store} slot={route.slot} />}
           {route.name === "block" && <BlockView store={store} tag={route.tag} />}
           {route.name === "settings" && <SettingsView store={store} />}
-          {route.name === "look" && <LookView store={store} />}
         </>
       )}
       <div class={toast ? "toast show" : "toast"} role="status" style={toast ? tones(toast.color) : undefined}>

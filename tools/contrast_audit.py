@@ -149,14 +149,11 @@ def main():
     for b in (pbg, ps1, ps2):
         mark("app border on %06X" % b, css["border"], b)
         mark("app slider thumb on %06X" % b, 0xFFFFFF, b)
-    # amp card: knob pointer on its cap, the value ring on the panel (the
-    # knob's skirt, the tolex and the grille are decoration, like the track)
+    # master knob (Knob.tsx) on the preset card: pointer on its cap, the
+    # value ring in the preset's colour (its skirt and track are decoration)
     mark("app knob pointer on cap", 0xFFFFFF, css["knob-cap"])
-    mark("app chosen look outline on surface", css["accent"], ps1)
     for name, c in accents:
-        mark("app %s knob ring on panel" % name, read(c, ps2, 3.0), ps2)
-        text("app %s amp title on panel" % name, read(c, ps2, 4.5), ps2, 24)
-        text("app %s look picker name on panel" % name, read(c, ps2, 7.0), ps2, 15)
+        mark("app %s knob ring on surface" % name, read(c, ps2, 3.0), ps1)
     for name, c in accents:
         f = fillt(c, 7.0)
         text("app %s fill + text" % name, onc(f), f, 15)

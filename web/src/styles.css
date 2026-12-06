@@ -5,7 +5,7 @@
   --text: #fff; --muted: #b9c1cd; --dim: #7d8696;
   --good: #34e07a; --warn: #ffb020; --bad: #ff4053; --accent: #22d3ee;
   --bad-ink: #ff939e; --bad-fill: #ff5d6d;
-  --tolex: #0b0d11; --tolex-edge: #2b3039; --panel-hi: #2c323d; --knob-cap: #2c313b;
+  --knob-cap: #2c313b;
   --radius: 16px;
   --safe-b: env(safe-area-inset-bottom, 0px);
 }
@@ -79,154 +79,17 @@ h2 {
 .slot.is-live { background: var(--ac); border-color: var(--ac); color: var(--on); }
 .slot.is-live .letter, .slot.is-live .num, .slot.is-live .live { color: var(--on); }
 
-/* ---- live preset: an amp head of our own design ----
-   Tolex frame, metal control panel (preset name + master knob), piping in
-   the preset's colour, grille cloth tinted with it. Text sits only on
-   --surface2 (the panel) or on its own button, as tones() assumes. */
-.amp { margin-top: 14px; --gh: 26px; }
-.amp .handle {
-  width: 36%; height: 10px; margin: 0 auto -2px; border-radius: 8px 8px 0 0;
-  background: var(--tolex-edge);
-}
-.amp .head {
-  position: relative; background: var(--tolex); border: 2px solid var(--tolex-edge); border-radius: 18px;
-  padding: 7px; box-shadow: 0 8px 24px rgba(0,0,0,.5);
-}
-.amp .panel {
-  position: relative; display: flex; align-items: center; gap: 10px; padding: 12px 12px 12px 16px;
-  background: var(--surface2); box-shadow: inset 0 1px 0 var(--panel-hi), 0 1px 0 rgba(0,0,0,.6);
-  border-radius: 10px 10px 0 0; border-bottom: 3px solid var(--mark);
-}
-.amp .plate { flex: 1; min-width: 0; }
-.amp .label { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; font-weight: 600; }
-.amp .jewel { width: 10px; height: 10px; border-radius: 50%; background: var(--dim); flex: none; }
-.amp .jewel.on { background: var(--mark); box-shadow: 0 0 10px var(--mark); }
-.amp .title {
-  margin-top: 4px; font-size: 24px; font-weight: 800; line-height: 1.15; color: var(--big);
+/* ---- live preset: name and Change, master knob ---- */
+.preset { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding: 14px 12px 14px 14px; }
+.preset .swatch { width: 8px; align-self: stretch; border-radius: 4px; background: var(--mark); flex: none; }
+.preset .info { flex: 1; min-width: 0; }
+.preset .label { color: var(--muted); font-size: 14px; font-weight: 600; }
+.preset .title {
+  margin-top: 2px; font-size: 24px; font-weight: 800; line-height: 1.15;
   overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
   overflow-wrap: anywhere;
 }
-.amp .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.amp .actions .btn { height: 40px; padding: 0 12px; background: var(--bg); }
-.amp .actions .btn.icon { width: 44px; padding: 0; display: grid; place-items: center; }
-.amp .actions .btn.icon svg { width: 22px; height: 22px; }
-.amp .grille { position: relative; height: var(--gh); border-radius: 0 0 10px 10px; box-shadow: inset 0 2px 6px rgba(0,0,0,.6); }
-
-/* The six looks (lib/looks.ts): cabinet material, handle, hardware and
-   grille cloth; all decoration, no text. Generic kinds of amp, no model's
-   trade dress. */
-.look-brit .head { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.45' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E"), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .10 0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E"), #121212; border-color: #2c2c2c; }
-.look-brit .handle { background: linear-gradient(#262626, #0d0d0d); box-shadow: inset 0 0 0 1px #3a3a3a; }
-.look-brit .panel { box-shadow: inset 0 0 0 1px #6f6a5e, inset 0 1px 0 var(--panel-hi); }
-.look-brit .grille {
-  background:
-    repeating-linear-gradient(0deg, rgba(224,214,192,.5) 0 2px, transparent 2px 6px),
-    repeating-linear-gradient(90deg, rgba(0,0,0,.6) 0 3px, transparent 3px 6px),
-    linear-gradient(#57524a, #37332c);
-}
-
-.look-tweed { --gh: 54px; }
-.look-tweed .head {
-  border-color: #6b4b22;
-  background:
-    linear-gradient(rgba(150,92,24,.28), rgba(70,38,6,.45)),
-    repeating-linear-gradient(60deg, rgba(92,62,24,.5) 0 2px, transparent 2px 5px),
-    repeating-linear-gradient(-30deg, rgba(255,236,190,.22) 0 1px, transparent 1px 4px),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .10 0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E"), #c7a464;
-}
-.look-tweed .handle { background: linear-gradient(#6d4628, #3e2513); width: 30%; }
-.look-tweed .grille {
-  background:
-    repeating-linear-gradient(90deg, rgba(222,184,112,.55) 0 1px, transparent 1px 7px),
-    repeating-linear-gradient(0deg, rgba(0,0,0,.28) 0 1px, transparent 1px 3px),
-    linear-gradient(#57241b, #3a1510);
-}
-
-.look-black { --gh: 54px; }
-.look-black .head { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.45' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E"), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .10 0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E"), #161719; border-color: #3a3d42; }
-.look-black .handle {
-  background: linear-gradient(90deg, #aab0b8 0 8%, #2c2e32 8% 92%, #aab0b8 92%);
-}
-.look-black .grille {
-  border-top: 2px solid #8d939b;
-  background:
-    repeating-linear-gradient(90deg, rgba(214,220,230,.26) 0 1px, transparent 1px 4px),
-    repeating-linear-gradient(0deg, rgba(214,220,230,.16) 0 1px, transparent 1px 4px),
-    linear-gradient(#26292d, #17191c);
-}
-
-.look-wood { --gh: 40px; }
-.look-wood .head {
-  border-color: #3b2412;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.006 .28' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .16 0 0 0 0 .07 0 0 0 0 .02 0 0 0 .85 0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E"), linear-gradient(90deg, #6b3f20, #85502a 50%, #64391c);
-}
-.look-wood .handle { background: linear-gradient(#a8784a, #6d4523); width: 28%; }
-.look-wood .grille {
-  background:
-    repeating-linear-gradient(45deg, rgba(112,82,38,.6) 0 2px, transparent 2px 7px),
-    repeating-linear-gradient(-45deg, rgba(112,82,38,.6) 0 2px, transparent 2px 7px),
-    repeating-linear-gradient(0deg, rgba(112,82,38,.35) 0 1px, transparent 1px 7px),
-    #d6c193;
-}
-
-.look-metal { --gh: 30px; }
-.look-metal .head { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .10 0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E"), #0c0c0d; border-color: #3b3f45; }
-.look-metal .handle {
-  height: 8px; width: 46%; border-radius: 4px; margin-bottom: 0;
-  background: linear-gradient(#eef1f4, #7d838c 55%, #c9ced4);
-}
-.look-metal .head::before, .look-metal .head::after {
-  content: ""; position: absolute; top: -2px; width: 26px; height: 26px;
-  background: linear-gradient(135deg, #f2f4f7, #7f858e 60%, #c3c8cf);
-}
-.look-metal .head::before { left: -2px; border-radius: 16px 0 0 0; clip-path: polygon(0 0, 100% 0, 0 100%); }
-.look-metal .head::after { right: -2px; border-radius: 0 16px 0 0; clip-path: polygon(0 0, 100% 0, 100% 100%); }
-.look-metal .grille {
-  background:
-    radial-gradient(ellipse 3px 2px at 50% 50%, #050505 70%, transparent 76%) 0 0 / 8px 6px,
-    radial-gradient(ellipse 3px 2px at 50% 50%, #050505 70%, transparent 76%) 4px 3px / 8px 6px,
-    linear-gradient(#6a7078, #30343a);
-}
-
-.look-rack { --gh: 20px; }
-.look-rack .handle { visibility: hidden; }
-.look-rack .head {
-  border-radius: 6px; padding: 7px 18px; border-color: #4a4f57;
-  background:
-    radial-gradient(circle at 9px 16px, #050505 3px, #9ba1a9 4px, transparent 5px),
-    radial-gradient(circle at calc(100% - 9px) 16px, #050505 3px, #9ba1a9 4px, transparent 5px),
-    radial-gradient(circle at 9px calc(100% - 16px), #050505 3px, #9ba1a9 4px, transparent 5px),
-    radial-gradient(circle at calc(100% - 9px) calc(100% - 16px), #050505 3px, #9ba1a9 4px, transparent 5px),
-    repeating-linear-gradient(0deg, rgba(255,255,255,.035) 0 1px, transparent 1px 3px),
-    linear-gradient(#3a3e45, #24272c);
-}
-.look-rack .panel { border-radius: 4px 4px 0 0; }
-.look-rack .grille {
-  border-radius: 0 0 4px 4px;
-  background:
-    repeating-linear-gradient(90deg, #050505 0 5px, transparent 5px 10px) 50% 50% / 64% 10px no-repeat,
-    linear-gradient(#4a4f57, #33373d);
-}
-
-/* small copies in the look picker */
-.amp.mini { margin-top: 0; pointer-events: none; }
-.amp.mini .handle { height: 6px; }
-.amp.mini .head { padding: 5px; border-radius: 12px; }
-.look-rack.mini .head { padding: 5px 22px; border-radius: 5px; }
-.amp.mini .panel { padding: 8px 10px; min-height: 40px; }
-.amp.mini .grille { height: calc(var(--gh) * .55); }
-.amp.mini .mini-name {
-  font-weight: 800; font-size: 15px; color: var(--ink);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.looks { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
-.lookitem {
-  display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 12px;
-  background: var(--surface); border: 2px solid transparent; border-radius: var(--radius);
-}
-.lookitem.cur { border-color: var(--accent); }
-.lookitem .lname { margin-top: auto; padding-top: 10px; font-weight: 700; }
-.lookitem .lblurb { color: var(--muted); font-size: 14px; }
+.preset .btn { height: 44px; margin-top: 10px; }
 
 /* rotary knob (Knob.tsx) */
 .knob { width: 124px; flex: none; display: flex; flex-direction: column; align-items: center; }
@@ -235,12 +98,12 @@ h2 {
 .knob .track, .knob .fill { fill: none; stroke-width: 5; stroke-linecap: round; }
 .knob .track { stroke: var(--track); }
 .knob .fill { stroke: var(--mark); }
-.knob .skirt { fill: var(--tolex); stroke: var(--tolex-edge); stroke-width: 1.5; }
+.knob .skirt { fill: var(--bg); stroke: var(--border); stroke-width: 1.5; }
 .knob .cap { fill: var(--knob-cap); }
 .knob .pointer { stroke: #fff; stroke-width: 3; stroke-linecap: round; }
 .knob .caption { margin-top: 2px; font-size: 13px; font-weight: 800; letter-spacing: .14em; color: var(--muted); }
 .knob .steps { display: flex; align-items: center; gap: 4px; margin-top: 2px; }
-.knob .step { width: 38px; height: 40px; font-size: 22px; background: var(--bg); }
+.knob .step { width: 38px; height: 40px; font-size: 22px; }
 .knob .val { min-width: 40px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
 .knob.is-off { opacity: .45; }
 .knob.is-off .dial { cursor: default; }
