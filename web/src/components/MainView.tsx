@@ -1,12 +1,13 @@
-// Main screen: header, slots A/B/C, live preset, volume, signal chain.
+// Main screen: header, slots A/B/C, the live preset as an amp (with the
+// master volume knob), signal chain.
 import type { Store } from "../api/store";
 import { colors } from "../api/store";
 import { G, SLOTS } from "../api/types";
 import { tones } from "../lib/color";
 import { presetNo } from "../lib/format";
 import { Chain } from "./Chain";
-import { Control } from "./Control";
 import { GearIcon } from "./icons";
+import { Knob } from "./Knob";
 import { PedalStatus } from "./PedalStatus";
 
 const SLOT_COLOR = ["#ff7a1a", "#29a8ff", "#b57bff"];
@@ -18,7 +19,6 @@ interface Props {
 }
 
 export function MainView({ store, onPresets, onSettings }: Props) {
-  const { st, meta } = store;
   return (
     <section>
       <Header store={store} onSettings={onSettings} />
@@ -26,19 +26,7 @@ export function MainView({ store, onPresets, onSettings }: Props) {
         <div class="col">
           <PedalStatus store={store} />
           <Slots store={store} onPresets={onPresets} />
-          <PresetCard store={store} onPresets={onPresets} />
-          <h2>Volume</h2>
-          <div class="card">
-            {meta && st?.globals && (
-              <Control
-                def={meta.globals[G.VOLUME]}
-                label="Master volume"
-                value={st.globals[G.VOLUME]}
-                onChange={(v) => store.setGlobal(G.VOLUME, v)}
-                accent={colors.accent}
-              />
-            )}
-          </div>
+          <AmpCard store={store} onPresets={onPresets} />
         </div>
         <div class="col">
           <h2>Signal chain</h2>
@@ -107,20 +95,45 @@ function Slots({ store, onPresets }: { store: Store; onPresets: () => void }) {
   );
 }
 
-function PresetCard({ store, onPresets }: { store: Store; onPresets: () => void }) {
-  const { st } = store;
+/** The live preset drawn as an amp head of our own design (not the pedal's
+ * skins, which the pedal doesn't report), tinted with the preset's colour:
+ * name on the panel, the pedal's master volume as its knob, grille below. */
+function AmpCard({ store, onPresets }: { store: Store; onPresets: () => void }) {
+  const { st, meta } = store;
   const slot = st?.current ?? 0;
   const p = store.ready && st?.slots ? st.slots[slot] : -1;
+  const volDef = meta?.globals[G.VOLUME];
+  const vol = st?.globals?.[G.VOLUME];
   return (
-    <div class="card preset" style={p >= 0 ? tones(st?.colors[p]) : undefined}>
-      <div class="swatch" />
-      <div class="info">
-        <div class="label">{p >= 0 ? `Slot ${SLOTS[slot]}  ·  preset ${presetNo(p)}` : "Live preset"}</div>
-        <div class="title">{p >= 0 ? st?.names[p] || "..." : "-"}</div>
+    <div class="amp" style={tones(p >= 0 ? st?.colors[p] : colors.accent)}>
+      <div class="handle" aria-hidden="true" />
+      <div class="head">
+        <div class="panel">
+          <div class="plate">
+            <div class="label">
+              <span class={p >= 0 ? "jewel on" : "jewel"} aria-hidden="true" />
+              {p >= 0 ? `Slot ${SLOTS[slot]}  ·  preset ${presetNo(p)}` : "Live preset"}
+            </div>
+            <div class="title">{p >= 0 ? st?.names[p] || "..." : "-"}</div>
+            <button class="btn" aria-label="Change preset" onClick={onPresets} disabled={!store.ready}>
+              Change
+            </button>
+          </div>
+          {volDef && vol !== undefined ? (
+            <Knob
+              def={volDef}
+              value={vol}
+              onChange={(v) => store.setGlobal(G.VOLUME, v)}
+              name="Master volume"
+              caption="MASTER"
+              disabled={!store.ready}
+            />
+          ) : (
+            <div class="knob is-off" aria-hidden="true" />
+          )}
+        </div>
+        <div class="grille" aria-hidden="true" />
       </div>
-      <button class="btn" onClick={onPresets} disabled={!store.ready}>
-        Change
-      </button>
     </div>
   );
 }
