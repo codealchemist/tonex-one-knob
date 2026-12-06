@@ -148,7 +148,7 @@ select {
 .block.off .bname, .block.off .sum { color: var(--muted); }
 .chev { width: 22px; height: 22px; color: var(--muted); transition: transform .15s; flex: none; }
 
-/* ---- views: preset list (#/presets/<slot>) ---- */
+/* ---- views opened from the main view: presets, chain block, settings ---- */
 .vtitle {
   margin: 0; font-size: 20px; flex: 1; min-width: 0; outline: none;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -161,23 +161,6 @@ select {
 .vsum { margin: 4px 2px 14px; color: var(--muted); }
 header + .wrap.narrow { padding-top: 14px; }
 
-/* ---- sheets ---- */
-.scrim {
-  position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 20; opacity: 0; pointer-events: none;
-  transition: opacity .18s;
-}
-.scrim.show { opacity: 1; pointer-events: auto; }
-.sheet {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 21; max-height: 86dvh; overflow: auto;
-  background: #0d0f13; border-radius: 22px 22px 0 0; border-top: 1px solid var(--border);
-  transform: translateY(105%); transition: transform .22s ease-out;
-  padding-bottom: calc(16px + var(--safe-b));
-}
-.sheet.show { transform: none; }
-.sheet .grab { width: 44px; height: 5px; border-radius: 3px; background: var(--border); margin: 10px auto 4px; }
-.sheet .shead { display: flex; align-items: center; gap: 10px; padding: 6px 16px 10px; }
-.sheet .shead h3 { margin: 0; font-size: 20px; flex: 1; }
-.sheet .wrap { padding-top: 0; }
 .plist { display: flex; flex-direction: column; gap: 6px; }
 .pitem {
   display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 14px; border-radius: 14px;
@@ -214,18 +197,12 @@ header + .wrap.narrow { padding-top: 14px; }
 }
 .toast.show { opacity: 1; transform: translateX(-50%); }
 
-/* ---- wide screens: two columns, sheets as a centred panel ---- */
+/* ---- wide screens: two columns ---- */
 @media (min-width: 900px) {
   .wrap { max-width: 1080px; padding-left: 24px; padding-right: 24px; }
   .wrap.narrow { max-width: 560px; }
   .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; align-items: start; }
   .layout > .col > h2:first-child { margin-top: 16px; }
-  .sheet {
-    left: 50%; right: auto; width: 560px; border-left: 1px solid var(--border); border-right: 1px solid var(--border);
-    transform: translate(-50%, 105%);
-  }
-  .sheet.show { transform: translate(-50%, 0); }
-  .sheet .wrap { padding-left: 16px; padding-right: 16px; }
 }
 @media (hover: hover) {
   .btn:not(:disabled):hover, .iconbtn:hover, .step:hover { filter: brightness(1.25); }

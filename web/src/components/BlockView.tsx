@@ -1,16 +1,14 @@
 // One block of the signal chain as its own view (#/chain/<tag>). Changes go
 // to the pedal at once; Revert puts back the values the block had when the
 // view was opened.
-import { useEffect, useRef } from "preact/hooks";
+import { useRef } from "preact/hooks";
 import type { Store } from "../api/store";
 import { tones } from "../lib/color";
-import { back } from "../lib/route";
 import { Control } from "./Control";
-import { BackIcon } from "./icons";
+import { ViewHeader } from "./ViewHeader";
 
 export function BlockView({ store, tag }: { store: Store; tag: string }) {
   const { meta, st } = store;
-  const title = useRef<HTMLHeadingElement>(null);
   const index = meta ? meta.blocks.findIndex((b) => b.tag.toLowerCase() === tag) : -1;
   const bd = index >= 0 ? meta!.blocks[index] : null;
   const bs = st?.blocks?.[index];
@@ -43,34 +41,19 @@ export function BlockView({ store, tag }: { store: Store; tag: string }) {
     store.showToast(`${bd.name} reverted`, bd.color);
   };
 
-  useEffect(() => {
-    title.current?.focus({ preventScroll: true });
-    scrollTo(0, 0);
-  }, [tag]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && back();
-    addEventListener("keydown", onKey);
-    return () => removeEventListener("keydown", onKey);
-  }, []);
-
   const on = bd && bd.en >= 0 && params ? params[bd.en] >= 0.5 : !!bs?.on;
   return (
     <section style={bd ? tones(bd.color) : undefined}>
-      <header>
-        <div class="wrap narrow">
-          <button class="iconbtn" aria-label="Back" onClick={back}>
-            <BackIcon />
-          </button>
-          {bd && <span class={on ? "vtag" : "vtag off"}>{bd.tag}</span>}
-          <h1 class="vtitle" ref={title} tabIndex={-1}>
-            {bd ? bd.name : "Signal chain"}
-          </h1>
+      <ViewHeader
+        title={bd ? bd.name : "Signal chain"}
+        viewKey={tag}
+        lead={bd && <span class={on ? "vtag" : "vtag off"}>{bd.tag}</span>}
+        action={
           <button class="btn danger" disabled={!changed.length} onClick={revert}>
             Revert
           </button>
-        </div>
-      </header>
+        }
+      />
       <div class="wrap narrow">
         {!meta || !params || !bs ? (
           <div class="banner">

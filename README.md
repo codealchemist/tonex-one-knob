@@ -88,7 +88,7 @@ code the knob shows when Android asks. The phone stays paired. The hosted
 copy is Bluetooth only: no PIN field, no Wi-Fi button.
 
 **Reloading the page** reconnects the way it was last connected, and
-stays on the same view (`#/presets/a`, `#/chain/amp`). Over Wi-Fi this
+stays on the same view (`#/presets/a`, `#/chain/amp`, `#/settings`). Over Wi-Fi this
 uses the saved PIN. Over Bluetooth it needs the browser to let the site
 reuse the knob without the device picker (`navigator.bluetooth.getDevices()`):
 where that's missing, the connect view says to tap *Connect over
@@ -141,7 +141,7 @@ off) and publishes `site/`.
 
 **Installing on the phone**: open the `https://….netlify.app` address in
 Chrome on Android and tap **Install app** (on the connect screen, or in
-the pedal settings sheet), or use Chrome's menu › *Install app*. It then
+the pedal settings), or use Chrome's menu › *Install app*. It then
 opens from the home screen like any app, full screen, **without
 internet** (on stage, in airplane mode with Bluetooth on): the service
 worker keeps the page and icons on the phone. When the phone is online
@@ -174,8 +174,8 @@ off. `npm run build` type-checks and writes one self-contained
 | `src/api/links.ts` | Wi-Fi (WebSocket) and Bluetooth LE transports |
 | `src/api/store.ts` | app state, commands to the knob, `useStore()` |
 | `src/lib/color.ts` | contrast rules for pedal colours (as `src/ui/theme.h`) |
-| `src/components/` | views: connect, main (slots, preset, volume, chain), preset list, chain block (with Revert); settings sheet |
-| `src/lib/route.ts` | view URLs in the hash: `#/` main, `#/presets/a` preset list for slot A, `#/chain/amp` a chain block |
+| `src/components/` | views: connect, main (slots, preset, volume, chain), preset list, chain block (with Revert), pedal settings; `ViewHeader` is their shared top bar |
+| `src/lib/route.ts` | view URLs in the hash: `#/` main, `#/presets/a` preset list for slot A, `#/chain/amp` a chain block, `#/settings` |
 | `src/styles.css` | the whole stylesheet; two columns from 900 px wide |
 | `sw.js`, `public/` | service worker, manifest and icons (hosted build only) |
 
