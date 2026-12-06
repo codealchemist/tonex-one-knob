@@ -57,15 +57,18 @@ h2 {
 .slots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 16px; }
 .slot {
   position: relative; border: 2px solid var(--border); background: var(--surface);
-  border-radius: var(--radius); padding: 12px 12px 14px; text-align: left; min-height: 128px;
+  border-radius: var(--radius); padding: 12px 12px 14px; text-align: left; height: 140px;
   display: flex; flex-direction: column; gap: 4px; transition: transform .1s;
 }
 .slot:active { transform: scale(.97); }
 .slot .top { display: flex; align-items: baseline; justify-content: space-between; }
 .slot .letter { font-size: 34px; font-weight: 800; line-height: 1; color: var(--big); }
 .slot .num { font-size: 18px; font-weight: 700; color: var(--muted); }
-.slot .name { font-size: 16px; font-weight: 600; overflow: hidden; display: -webkit-box;
-  -webkit-line-clamp: 2; -webkit-box-orient: vertical; margin-top: 6px; }
+/* Two lines always reserved and never more, so every slot has the same
+   height whatever its name (a long word breaks instead of widening it). */
+.slot .name { font-size: 16px; font-weight: 600; line-height: 20px; height: 40px; overflow: hidden;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; margin-top: 6px; flex-shrink: 0;
+  overflow-wrap: anywhere; }
 .slot .live { margin-top: auto; font-size: 13px; font-weight: 800; letter-spacing: .1em; color: var(--muted); }
 .slot.is-live { background: var(--ac); border-color: var(--ac); color: var(--on); }
 .slot.is-live .letter, .slot.is-live .num, .slot.is-live .live { color: var(--on); }
