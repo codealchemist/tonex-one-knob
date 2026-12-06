@@ -1,0 +1,37 @@
+#pragma once
+
+// JSON control API shared by every phone link (WebSocket, Bluetooth LE) and
+// the serial console. Messages are single JSON objects.
+//
+// Phone -> device ("cmd"):
+//   {"cmd":"hello","pin":"123456"}        must come first on Wi-Fi
+//   {"cmd":"meta"} / {"cmd":"state"}      ask for a full message
+//   {"cmd":"param","id":12,"value":6.5}   preset parameter (active preset)
+//   {"cmd":"global","id":0,"value":7}     pedal-wide setting (params.h Global)
+//   {"cmd":"slot","slot":1}               make slot A/B/C (0..2) live
+//   {"cmd":"load","slot":1,"preset":6}    load preset 0..19 into a slot
+//   {"cmd":"resync"}
+// Device -> phone ("type"): hello, meta (parameter/block definitions),
+// state (everything shown, sent on every change), error.
+
+#include <stddef.h>
+
+#include <string>
+#include <vector>
+
+#include "tonex/session.h"
+
+namespace api {
+
+struct Client {
+  bool authed = false;  // Wi-Fi clients after a correct PIN; BLE/serial always
+  int badPins = 0;
+};
+
+void setSimulator(bool sim);
+std::string meta();
+std::string state(const tonex::Model& m);
+// Handles one message; appends complete reply messages to `out`.
+void handle(const char* msg, size_t len, Client& c, std::vector<std::string>& out);
+
+}  // namespace api

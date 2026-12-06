@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 790" width="800" height="790" font-family="Helvetica, Arial, sans-serif">
+  <title>Wiring: 5 V supply, KY-040 rotary encoder and ToneX One on the Waveshare ESP32-S3-LCD-1.47B</title>
+  <rect width="800" height="790" fill="#ffffff"/>
+
+  <text x="400" y="34" text-anchor="middle" font-size="20" font-weight="700" fill="#111">Wiring: power, encoder and pedal</text>
+
+  <!-- 5 V supply -->
+  <rect x="50" y="56" width="190" height="80" rx="8" fill="#33373e" stroke="#1d2025" stroke-width="2"/>
+  <text x="66" y="90" font-size="16" font-weight="700" fill="#ffffff">5 V supply</text>
+  <text x="66" y="112" font-size="13" fill="#d7dbe2">1 A or more</text>
+  <g font-size="15" font-weight="700" fill="#ffffff" text-anchor="end">
+    <text x="228" y="85">−</text>
+    <text x="228" y="117">+</text>
+  </g>
+  <g fill="#d4a017" stroke="#8a6a0c" stroke-width="1.5">
+    <rect x="238" y="74" width="14" height="12" rx="2"/>
+    <rect x="238" y="106" width="14" height="12" rx="2"/>
+  </g>
+
+  <!-- KY-040 module (pins facing the board) -->
+  <rect x="50" y="240" width="190" height="240" rx="10" fill="#1d4f91" stroke="#123361" stroke-width="2"/>
+  <circle cx="125" cy="360" r="46" fill="#c9ccd2" stroke="#7d828c" stroke-width="2"/>
+  <circle cx="125" cy="360" r="22" fill="#9aa0aa" stroke="#6b707a" stroke-width="2"/>
+  <rect x="121" y="336" width="8" height="48" rx="2" fill="#6b707a"/>
+  <text x="125" y="502" text-anchor="middle" font-size="16" font-weight="700" fill="#111">KY-040 encoder</text>
+  <text x="125" y="522" text-anchor="middle" font-size="13" fill="#444">turned so its pins face the board</text>
+  <g font-size="14" font-weight="700" fill="#ffffff" text-anchor="end">
+    <text x="226" y="285">GND</text>
+    <text x="226" y="325">+</text>
+    <text x="226" y="365">SW</text>
+    <text x="226" y="405">DT</text>
+    <text x="226" y="445">CLK</text>
+  </g>
+  <g fill="#d4a017" stroke="#8a6a0c" stroke-width="1.5">
+    <rect x="238" y="274" width="14" height="12" rx="2"/>
+    <rect x="238" y="314" width="14" height="12" rx="2"/>
+    <rect x="238" y="354" width="14" height="12" rx="2"/>
+    <rect x="238" y="394" width="14" height="12" rx="2"/>
+    <rect x="238" y="434" width="14" height="12" rx="2"/>
+  </g>
+
+  <!-- Board -->
+  <text x="580" y="150" text-anchor="middle" font-size="16" font-weight="700" fill="#111">Waveshare ESP32-S3-LCD-1.47B</text>
+  <text x="580" y="169" text-anchor="middle" font-size="13" fill="#444">header pins; go by the labels printed on the board</text>
+  <rect x="440" y="180" width="280" height="350" rx="12" fill="#1f6b3a" stroke="#134526" stroke-width="2"/>
+  <rect x="520" y="220" width="120" height="250" rx="6" fill="#0d0f12" stroke="#3b3f46" stroke-width="2"/>
+  <text x="580" y="342" text-anchor="middle" font-size="13" fill="#9aa3b0">1.47" display</text>
+  <text x="580" y="360" text-anchor="middle" font-size="13" fill="#9aa3b0">(other side)</text>
+
+  <!-- Left header row -->
+  <g font-size="13" fill="#ffffff">
+    <g fill="#d4a017" stroke="#8a6a0c" stroke-width="1.5">
+      <circle cx="462" cy="220" r="7"/><circle cx="462" cy="254" r="7"/><circle cx="462" cy="288" r="7"/>
+      <circle cx="462" cy="322" r="7"/><circle cx="462" cy="356" r="7"/><circle cx="462" cy="390" r="7"/>
+      <circle cx="462" cy="424" r="7"/><circle cx="462" cy="458" r="7"/><circle cx="462" cy="492" r="7"/>
+    </g>
+    <text x="476" y="225" font-weight="700">VBUS</text>
+    <text x="476" y="259" font-weight="700">GND</text>
+    <text x="476" y="293" font-weight="700">3V3</text>
+    <text x="476" y="327" fill="#a9c9b3">IO0</text>
+    <text x="476" y="361" fill="#a9c9b3">IO2</text>
+    <text x="476" y="395" fill="#a9c9b3">IO3</text>
+    <text x="476" y="429" font-weight="700">IO4</text>
+    <text x="476" y="463" font-weight="700">IO5</text>
+    <text x="476" y="497" font-weight="700">IO6</text>
+  </g>
+  <!-- Right header row -->
+  <g font-size="13" fill="#a9c9b3" text-anchor="end">
+    <g fill="#d4a017" stroke="#8a6a0c" stroke-width="1.5">
+      <circle cx="698" cy="220" r="7"/><circle cx="698" cy="254" r="7"/><circle cx="698" cy="288" r="7"/>
+      <circle cx="698" cy="322" r="7"/><circle cx="698" cy="356" r="7"/><circle cx="698" cy="390" r="7"/>
+      <circle cx="698" cy="424" r="7"/><circle cx="698" cy="458" r="7"/><circle cx="698" cy="492" r="7"/>
+    </g>
+    <text x="684" y="225">TXD</text><text x="684" y="259">RXD</text><text x="684" y="293">BAT</text>
+    <text x="684" y="327" fill="#ffffff" font-weight="700">GND</text><text x="684" y="361">IO11</text><text x="684" y="395">IO10</text>
+    <text x="684" y="429">IO9</text><text x="684" y="463">IO8</text><text x="684" y="497">IO7</text>
+  </g>
+
+  <!-- USB-C to the pedal -->
+  <rect x="553" y="522" width="54" height="18" rx="7" fill="#b8bec8" stroke="#6b707a" stroke-width="2"/>
+  <text x="580" y="535" text-anchor="middle" font-size="11" font-weight="700" fill="#222">USB-C</text>
+  <line x1="580" y1="540" x2="580" y2="600" stroke="#555a63" stroke-width="9" stroke-linecap="round"/>
+  <text x="566" y="566" text-anchor="end" font-size="12" fill="#333">USB-C cable: data, and</text>
+  <text x="566" y="582" text-anchor="end" font-size="12" fill="#333">5 V for the pedal (VBUS)</text>
+  <rect x="470" y="600" width="220" height="60" rx="10" fill="#2b2f36" stroke="#16181c" stroke-width="2"/>
+  <text x="580" y="636" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">ToneX One</text>
+
+  <!-- Wires -->
+  <g fill="none" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+    <!-- supply -->
+    <polyline points="252,80 760,80 760,322 705,322" stroke="#222222"/>
+    <polyline points="252,112 420,112 420,220 455,220" stroke="#b80f0f"/>
+    <!-- encoder -->
+    <polyline points="252,280 400,280 400,254 455,254" stroke="#222222"/>
+    <polyline points="252,320 370,320 370,288 455,288" stroke="#e8545e"/>
+    <polyline points="252,360 360,360 360,424 455,424" stroke="#2ca02c"/>
+    <polyline points="252,400 330,400 330,458 455,458" stroke="#1f77b4"/>
+    <polyline points="252,440 300,440 300,492 455,492" stroke="#e69500"/>
+  </g>
+
+  <!-- Wire labels -->
+  <g font-size="12" fill="#333">
+    <text x="262" y="73">ground (0 V)</text>
+    <text x="262" y="105">5 V in</text>
+    <text x="262" y="273">ground</text>
+    <text x="262" y="313">3.3 V power</text>
+    <text x="262" y="353">push switch</text>
+    <text x="262" y="393">data</text>
+    <text x="262" y="433">clock</text>
+  </g>
+
+  <!-- Warning -->
+  <rect x="40" y="682" width="720" height="58" rx="8" fill="#fff1f0" stroke="#d62728" stroke-width="2"/>
+  <text x="400" y="706" text-anchor="middle" font-size="14" font-weight="700" fill="#a3141d">Never plug a computer into the USB-C port while the 5 V supply is connected.</text>
+  <text x="400" y="726" text-anchor="middle" font-size="13" fill="#5c0b10">Both supplies would be tied together through VBUS. Disconnect the supply before flashing.</text>
+
+  <text x="400" y="770" text-anchor="middle" font-size="12" fill="#555">Encoder: module pull-ups are enough, no other parts. Knob turns the wrong way? Swap CLK and DT, or set Reverse knob in Settings.</text>
+</svg>

@@ -1,0 +1,12 @@
+Tonex One Knob
+
+ToneX One USB protocol knowledge (framing, message types, state layout,
+parameter order and ranges, preset colour table) comes from
+TonexOneController by Greg Smith (Builty), licensed under the Apache
+License 2.0: https://github.com/Builty/TonexOneController
+It was re-implemented here; no source files were copied.
+
+LVGL (https://lvgl.io) is used under the MIT License.
+
+ToneX and IK Multimedia are trademarks of IK Multimedia Production srl.
+This project is not affiliated with or endorsed by IK Multimedia.

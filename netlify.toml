@@ -1,0 +1,9 @@
+# Hosted copy of the phone app (Bluetooth control over https).
+# Used when Netlify builds from a Git repository. Builds the app with the
+# pinned, reviewed packages of web/package-lock.json (install scripts off,
+# web/.npmrc) into site/, security headers included. No Netlify plugins.
+# Node version: .nvmrc (Netlify reads it).
+# From this computer: ./deploy-netlify.sh
+[build]
+  command = "cd web && npm ci && npm run build:site"
+  publish = "site"

@@ -1,0 +1,91 @@
+// The knob's JSON API (src/net/api.h, src/net/api.cpp): one JSON object per
+// WebSocket message or per newline-terminated Bluetooth line.
+
+/** How a parameter is shown and edited. */
+export const Kind = { Range: 0, Switch: 1, Select: 2 } as const;
+export type Kind = (typeof Kind)[keyof typeof Kind];
+
+/** Global parameter ids, in the order of `Meta.globals` / `State.globals`. */
+export const G = { VOLUME: 0, TRIM: 1, BYPASS: 2, CAB_BYPASS: 3, TEMPO_SRC: 4, BPM: 5, TUNING: 6, DIRECT: 7 } as const;
+
+export const SLOTS = ["A", "B", "C"] as const;
+
+export interface ParamDef {
+  /** label */
+  n: string;
+  min: number;
+  max: number;
+  step: number;
+  k: Kind;
+  /** unit, "" for none */
+  u: string;
+  /** decimals shown */
+  d: number;
+  /** option labels for switches and selects, indexed from `min` */
+  o?: string[];
+}
+
+export interface BlockDef {
+  name: string;
+  tag: string;
+  color: string;
+  /** parameter that switches the block on and off, -1 if always on */
+  en: number;
+  model: number;
+}
+
+export interface Meta {
+  type: "meta";
+  fw: string;
+  params: ParamDef[];
+  globals: ParamDef[];
+  blocks: BlockDef[];
+}
+
+export interface BlockState {
+  on: boolean;
+  /** one-line summary, as the knob shows it */
+  sum: string;
+  /** parameters to show for the current model and settings */
+  p: number[];
+}
+
+export interface State {
+  type: "state";
+  v: number;
+  phase: string;
+  ready: boolean;
+  sim: boolean;
+  names: string[];
+  colors: string[];
+  // Present once the pedal's state is known:
+  slots?: number[];
+  current?: number;
+  stomp?: boolean;
+  globals?: number[];
+  // Present once the live preset's parameters are known:
+  preset?: number;
+  params?: number[];
+  blocks?: BlockState[];
+}
+
+export interface Hello {
+  type: "hello";
+  fw: string;
+  sim: boolean;
+}
+
+export interface ErrorMsg {
+  type: "error";
+  msg: string;
+}
+
+export type Incoming = Hello | Meta | State | ErrorMsg;
+
+export type Outgoing =
+  | { cmd: "hello"; pin: string }
+  | { cmd: "param"; id: number; value: number }
+  | { cmd: "global"; id: number; value: number }
+  | { cmd: "slot"; slot: number }
+  | { cmd: "load"; slot: number; preset: number }
+  | { cmd: "resync" };

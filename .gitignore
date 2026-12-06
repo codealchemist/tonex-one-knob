@@ -1,0 +1,12 @@
+.pio/
+shots/
+*.log
+.DS_Store
+src/net/web_index.h
+.claude/
+__pycache__/
+site/
+web/node_modules/
+web/dist/
+deploy/node_modules/
+.netlify/

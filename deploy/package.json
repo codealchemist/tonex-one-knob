@@ -1,0 +1,17 @@
+{
+  "name": "tonex-one-knob-deploy",
+  "private": true,
+  "description": "Netlify CLI, pinned and reviewed (SECURITY_CHECK.md), to deploy site/. Run from the project root: ./deploy-netlify.sh",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "login": "NETLIFY_TELEMETRY_DISABLED=1 netlify login",
+    "link": "cd .. && NETLIFY_TELEMETRY_DISABLED=1 netlify link",
+    "status": "cd .. && NETLIFY_TELEMETRY_DISABLED=1 netlify status",
+    "deploy": "cd .. && NETLIFY_TELEMETRY_DISABLED=1 netlify deploy --prod --dir=site --no-build"
+  },
+  "devDependencies": {
+    "netlify-cli": "27.20.1"
+  }
+}
