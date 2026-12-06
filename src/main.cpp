@@ -57,6 +57,7 @@ void printHelp() {
       "  i     input pin levels            r    reboot\n"
       "  u     unplug/replug simulated pedal\n"
       "  k     turn a knob on the simulated pedal (amp gain)\n"
+      "  l     list Bluetooth paired devices   X  forget them all\n"
       "  h     this help\n");
 }
 
@@ -95,6 +96,8 @@ void handleKey(char ch) {
     case 'm': dumpModel(); return;
     case 'i': inputPrintPins(); return;
     case 'r': ESP.restart(); return;
+    case 'l': net::bleListPaired(); return;
+    case 'X': net::bleForgetPaired(); return;
     case 'h': case '?': printHelp(); return;
     case 'u':
       if (gMock) gMock->setConnected(!gMock->isConnected());

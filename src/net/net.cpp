@@ -13,6 +13,7 @@
 #include <esp_http_server.h>
 #include <esp_mac.h>
 #include <esp_wifi.h>
+#include <host/ble_store.h>
 
 #include <atomic>
 #include <memory>
@@ -240,11 +241,29 @@ std::atomic<bool> gBleWantState{false};
 std::string gBleRx;                     // under gLock
 std::vector<std::string> gBleInbox;     // complete messages, under gLock
 
+// "aa:bb:cc:dd:ee:ff (random)": the peer's identity address, as bonds store it.
+std::string addrText(const ble_addr_t& a) {
+  char s[40];
+  snprintf(s, sizeof s, "%02x:%02x:%02x:%02x:%02x:%02x (%s)", a.val[5], a.val[4], a.val[3], a.val[2], a.val[1], a.val[0],
+           a.type == BLE_ADDR_PUBLIC ? "public" : "random");
+  return s;
+}
+
+int bondedPeers(ble_addr_t* out, int max) {
+  int n = 0;
+  return ble_store_util_bonded_peers(out, &n, max) == 0 ? n : 0;
+}
+
 class ServerCb : public BLEServerCallbacks {
   void onConnect(BLEServer*, ble_gap_conn_desc* d) override {
     gBleConn = true;
     gMtu = 23;
-    logf(TAG, "BLE connected");
+    ble_addr_t peers[CONFIG_BT_NIMBLE_MAX_BONDS];
+    const int n = bondedPeers(peers, CONFIG_BT_NIMBLE_MAX_BONDS);
+    bool known = false;
+    for (int i = 0; i < n; i++) known |= ble_addr_cmp(&peers[i], &d->peer_id_addr) == 0;
+    logf(TAG, "BLE connected: %s, %s (%d of %d paired)", addrText(d->peer_id_addr).c_str(),
+         known ? "paired before" : "not paired here", n, CONFIG_BT_NIMBLE_MAX_BONDS);
     BLESecurity::startSecurity(d->conn_handle);
   }
   void onDisconnect(BLEServer*, ble_gap_conn_desc*) override {
@@ -271,7 +290,11 @@ class SecurityCb : public BLESecurityCallbacks {
   bool onAuthorizationRequest(uint16_t, uint16_t, bool) override { return true; }
   void onAuthenticationComplete(ble_gap_conn_desc* d) override {
     gPasskey = 0;
-    logf(TAG, "BLE pairing %s", d && d->sec_state.encrypted && d->sec_state.authenticated ? "ok" : "failed");
+    if (!d) return;
+    const auto& s = d->sec_state;
+    logf(TAG, "BLE pairing %s: %s, encrypted %d, authenticated %d, bonded %d, key %d bytes",
+         s.encrypted && s.authenticated ? "ok" : "failed", addrText(d->peer_id_addr).c_str(), s.encrypted,
+         s.authenticated, s.bonded, s.key_size);
   }
 };
 
@@ -340,6 +363,30 @@ void bleStart() {
   gBleUp = true;
   logf(TAG, "Bluetooth LE advertising as \"%s\"", gBleName);
 }
+
+}  // namespace
+
+void bleListPaired() {
+  if (!gBleInit) {
+    logf(TAG, "Bluetooth is off");
+    return;
+  }
+  ble_addr_t peers[CONFIG_BT_NIMBLE_MAX_BONDS];
+  const int n = bondedPeers(peers, CONFIG_BT_NIMBLE_MAX_BONDS);
+  logf(TAG, "%d of %d paired devices:", n, CONFIG_BT_NIMBLE_MAX_BONDS);
+  for (int i = 0; i < n; i++) logf(TAG, "  %s", addrText(peers[i]).c_str());
+}
+
+void bleForgetPaired() {
+  if (!gBleInit) {
+    logf(TAG, "Bluetooth is off");
+    return;
+  }
+  const int rc = ble_store_clear();
+  logf(TAG, rc == 0 ? "forgot every paired device: pair again from the phone" : "forgetting paired devices failed");
+}
+
+namespace {
 
 void bleStop() {
   if (!gBleUp) return;

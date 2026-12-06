@@ -21,5 +21,8 @@ int wifiClients();       // authenticated WebSocket sessions
 bool bleConnected();
 // Passkey to show while a phone pairs (show it % 1000000), 0 if none.
 uint32_t blePasskey();
+// Devices bonded over Bluetooth: log them / forget them all (dev console).
+void bleListPaired();
+void bleForgetPaired();
 
 }  // namespace net
