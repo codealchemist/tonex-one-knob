@@ -81,6 +81,8 @@ h2 {
   font-weight: 700; white-space: nowrap;
 }
 .btn.primary { background: var(--accent); color: #000; }
+/* undo-style actions (Revert); grey while there's nothing to undo */
+.btn.danger:not(:disabled) { background: var(--bad-fill); color: #000; }
 .btn.wide { width: 100%; }
 .btn:disabled { opacity: .45; cursor: default; }
 

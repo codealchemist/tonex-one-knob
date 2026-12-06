@@ -66,7 +66,7 @@ export function BlockView({ store, tag }: { store: Store; tag: string }) {
           <h1 class="vtitle" ref={title} tabIndex={-1}>
             {bd ? bd.name : "Signal chain"}
           </h1>
-          <button class="btn" disabled={!changed.length} onClick={revert}>
+          <button class="btn danger" disabled={!changed.length} onClick={revert}>
             Revert
           </button>
         </div>

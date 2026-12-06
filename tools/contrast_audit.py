@@ -143,6 +143,7 @@ def main():
         text("app muted on %06X" % b, css["muted"], b, 15)
     text("app error text on bg", css["bad-ink"], pbg, 17)
     text("app bypass label on fill", 0x000000, css["bad-fill"], 15)
+    text("app Revert label on fill", 0x000000, css["bad-fill"], 17)
     text("app primary button", 0x000000, css["accent"], 17)
     text("app warn banner", css["warn"], 0x2A1D05, 17)
     for b in (pbg, ps1, ps2):
