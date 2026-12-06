@@ -245,8 +245,23 @@ void clientTask(void*) {
   cfg.async.callback_arg = nullptr;
   ESP_ERROR_CHECK(usb_host_client_register(&cfg, &gClient));
   setStatus("Waiting for ToneX One");
+  uint32_t lastPort = ~0u, lastCheck = 0;
   while (true) {
     usb_host_client_handle_events(gClient, pdMS_TO_TICKS(10));
+    // The root port as the controller sees it (HPRT): port power, a device's
+    // pull-up (connected) and the D+/D- line levels. Logged on change, to
+    // tell a wiring problem from a device that doesn't answer.
+    if (millis() - lastCheck > 200) {
+      lastCheck = millis();
+      const uint32_t hprt = *reinterpret_cast<volatile uint32_t*>(0x60080440);
+      const uint32_t port = hprt & ((1u << 0) | (1u << 2) | (1u << 12));  // lines change with traffic
+      if (port != lastPort) {
+        lastPort = port;
+        logf(TAG, "port: power %u, device %u, enabled %u, D+ %u, D- %u", (unsigned)((hprt >> 12) & 1),
+             (unsigned)(hprt & 1), (unsigned)((hprt >> 2) & 1), (unsigned)((hprt >> 10) & 1),
+             (unsigned)((hprt >> 11) & 1));
+      }
+    }
     if (gNewAddr) {
       const uint8_t a = gNewAddr;
       gNewAddr = 0;
@@ -275,6 +290,16 @@ bool UsbTransport::begin() {
   logDetachUsb();
   usb_host_config_t host = {};
   host.skip_phy_setup = false;
+#ifdef CONFIG_USB_HOST_ENABLE_ENUM_FILTER_CALLBACK
+  // With the filter enabled in the core's build, a missing callback means
+  // "reject": every device then stops after its device descriptor, silently
+  // (the warning is below the core's log level). Take every device, first
+  // configuration; openDevice() picks the ToneX.
+  host.enum_filter_cb = [](const usb_device_desc_t*, uint8_t* config) {
+    *config = 1;
+    return true;
+  };
+#endif
   host.intr_flags = ESP_INTR_FLAG_LEVEL1;
   const esp_err_t err = usb_host_install(&host);
   if (err != ESP_OK) {
