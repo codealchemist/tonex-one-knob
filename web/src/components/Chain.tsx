@@ -1,12 +1,12 @@
-// The signal chain: one row per block, opened to edit its parameters.
-import { useState } from "preact/hooks";
+// The signal chain: one row per block; a row opens the block's own view
+// (#/chain/<tag>), its switch turns the block on and off.
 import type { Store } from "../api/store";
 import { tones } from "../lib/color";
-import { Control, Toggle } from "./Control";
+import { go } from "../lib/route";
+import { Toggle } from "./Control";
 import { ChevronIcon } from "./icons";
 
 export function Chain({ store }: { store: Store }) {
-  const [open, setOpen] = useState(-1);
   const { meta, st } = store;
   if (!meta) return null;
   return (
@@ -16,21 +16,20 @@ export function Chain({ store }: { store: Store }) {
         const params = st?.params;
         // The enable switch answers at once; the knob's summary follows.
         const on = bd.en >= 0 && params ? params[bd.en] >= 0.5 : !!bs?.on;
-        const isOpen = open === i && !!bs;
-        const toggleOpen = () => setOpen(open === i ? -1 : i);
-        const cls = ["block", bs && !on ? "off" : "", isOpen ? "open" : ""].filter(Boolean).join(" ");
+        const open = () => bs && go({ name: "block", tag: bd.tag.toLowerCase() });
         return (
-          <div key={bd.name} class={cls} style={tones(bd.color)}>
+          <div key={bd.name} class={bs && !on ? "block off" : "block"} style={tones(bd.color)}>
             <div
               class="head"
               role="button"
               tabIndex={0}
-              aria-expanded={isOpen}
-              onClick={toggleOpen}
+              aria-label={`${bd.name}: ${bs ? bs.sum : "loading"}`}
+              aria-disabled={!bs}
+              onClick={open}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault();
-                  toggleOpen();
+                  open();
                 }
               }}
             >
@@ -44,21 +43,6 @@ export function Chain({ store }: { store: Store }) {
               )}
               <ChevronIcon />
             </div>
-            {isOpen && params && (
-              <div class="body">
-                {bs.p
-                  .filter((p) => p !== bd.en)
-                  .map((p) => (
-                    <Control
-                      key={p}
-                      def={meta.params[p]}
-                      value={params[p]}
-                      onChange={(v) => store.setParam(p, v)}
-                      accent={bd.color}
-                    />
-                  ))}
-              </div>
-            )}
           </div>
         );
       })}

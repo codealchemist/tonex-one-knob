@@ -1,10 +1,14 @@
-// Views with their own URL, kept in the hash (#/presets/a) so the knob's
-// web server and Netlify serve the same page for every route, and the
-// phone's back button and gesture go back a view.
+// Views with their own URL, kept in the hash (#/presets/a, #/chain/amp)
+// so the knob's web server and Netlify serve the same page for every
+// route, and the phone's back button and gesture go back a view.
 import { useEffect, useState } from "preact/hooks";
 import { SLOTS } from "../api/types";
 
-export type Route = { name: "main" } | { name: "presets"; slot: number };
+export type Route =
+  | { name: "main" }
+  | { name: "presets"; slot: number }
+  /** one block of the signal chain, by its tag in lower case ("amp") */
+  | { name: "block"; tag: string };
 
 const MAIN: Route = { name: "main" };
 
@@ -14,11 +18,15 @@ export function parse(hash: string): Route {
     const slot = SLOTS.indexOf(m[1].toUpperCase() as (typeof SLOTS)[number]);
     if (slot >= 0) return { name: "presets", slot };
   }
+  const b = /^#\/chain\/([a-z]+)$/i.exec(hash);
+  if (b) return { name: "block", tag: b[1].toLowerCase() };
   return MAIN;
 }
 
 export function href(route: Route): string {
-  return route.name === "presets" ? `#/presets/${SLOTS[route.slot].toLowerCase()}` : "#/";
+  if (route.name === "presets") return `#/presets/${SLOTS[route.slot].toLowerCase()}`;
+  if (route.name === "block") return `#/chain/${route.tag}`;
+  return "#/";
 }
 
 const listeners = new Set<() => void>();

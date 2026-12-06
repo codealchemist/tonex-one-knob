@@ -73,7 +73,7 @@ export function PedalSettings({ store, onDone }: { store: Store; onDone: () => v
           class="btn wide"
           onClick={() => {
             onDone();
-            store.disconnect();
+            store.disconnect("", true);
           }}
         >
           Disconnect

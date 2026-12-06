@@ -87,6 +87,16 @@ use it. Host the app on https (Netlify, below), open it in Chrome, tap
 code the knob shows when Android asks. The phone stays paired. The hosted
 copy is Bluetooth only: no PIN field, no Wi-Fi button.
 
+**Reloading the page** reconnects the way it was last connected, and
+stays on the same view (`#/presets/a`, `#/chain/amp`). Over Wi-Fi this
+uses the saved PIN. Over Bluetooth it needs the browser to let the site
+reuse the knob without the device picker (`navigator.bluetooth.getDevices()`):
+where that's missing, the connect view says to tap *Connect over
+Bluetooth* and pick the knob again (no pairing code: the phone stays
+paired). *Disconnect*
+in the pedal settings forgets the connection, so a reload stays on the
+connect view.
+
 ### Hosting the app on Netlify
 
 The hosted copy is its own Vite build (`npm run build:site`): the same
@@ -164,8 +174,8 @@ off. `npm run build` type-checks and writes one self-contained
 | `src/api/links.ts` | Wi-Fi (WebSocket) and Bluetooth LE transports |
 | `src/api/store.ts` | app state, commands to the knob, `useStore()` |
 | `src/lib/color.ts` | contrast rules for pedal colours (as `src/ui/theme.h`) |
-| `src/components/` | views: connect, main (slots, preset, volume, chain), preset list; settings sheet |
-| `src/lib/route.ts` | view URLs in the hash: `#/` main, `#/presets/a` preset list for slot A |
+| `src/components/` | views: connect, main (slots, preset, volume, chain), preset list, chain block (with Revert); settings sheet |
+| `src/lib/route.ts` | view URLs in the hash: `#/` main, `#/presets/a` preset list for slot A, `#/chain/amp` a chain block |
 | `src/styles.css` | the whole stylesheet; two columns from 900 px wide |
 | `sw.js`, `public/` | service worker, manifest and icons (hosted build only) |
 

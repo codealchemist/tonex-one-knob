@@ -7,6 +7,10 @@ import "./styles.css";
 
 render(<App />, document.getElementById("app")!);
 
+// Reconnect the way the last visit was connected (not when the knob's QR
+// code brought a PIN: the connect view uses that one).
+if (!/pin=\d{6}/.test(location.hash)) store.resume();
+
 // Hosted build only (vite build --mode site): installable, works offline.
 if (import.meta.env.MODE === "site") {
   if ("serviceWorker" in navigator) {

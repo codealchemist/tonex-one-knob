@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { useStore } from "../api/store";
 import { tones } from "../lib/color";
 import { go, useRoute } from "../lib/route";
+import { BlockView } from "./BlockView";
 import { ConnectView } from "./ConnectView";
 import { MainView } from "./MainView";
 import { PresetsView } from "./PresetsView";
@@ -26,8 +27,8 @@ export function App() {
     return () => removeEventListener("keydown", onKey);
   }, [settings]);
 
-  // The main view stays mounted while another view is open (open blocks of
-  // the chain survive); coming back restores its scroll and focus.
+  // The main view stays mounted while another view is open; coming back
+  // restores its scroll and focus.
   const saved = useRef({ y: 0, focus: null as HTMLElement | null });
   const wasMain = useRef(onMain);
   useLayoutEffect(() => {
@@ -56,6 +57,7 @@ export function App() {
             />
           </div>
           {route.name === "presets" && <PresetsView store={store} slot={route.slot} />}
+          {route.name === "block" && <BlockView store={store} tag={route.tag} />}
         </>
       )}
       <div class={settings ? "scrim show" : "scrim"} onClick={close} />

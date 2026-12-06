@@ -1,7 +1,7 @@
 // App state: the link to the knob, what the knob last sent, and the
 // commands the UI sends. Components read it through useStore().
 import { useEffect, useReducer } from "preact/hooks";
-import { BleLink, type Link, type LinkKind, WsLink } from "./links";
+import { BleLink, type Link, type LinkKind, WsLink, wifiAvailable } from "./links";
 import { G, type Incoming, type Meta, type Outgoing, type State } from "./types";
 
 export type View = "connect" | "main";
@@ -13,6 +13,9 @@ export interface Toast {
 }
 
 const PIN_KEY = "tonexknob.pin";
+const LINK_KEY = "tonexknob.link"; // last link ("wifi" / "ble"), resumed on reload
+const BLE_KEY = "tonexknob.ble"; // id of the knob picked over Bluetooth
+const RESUME_MS = 10000; // give up reconnecting to a remembered knob
 const HOLD_MS = 600; // ignore the knob's echo of a value the user is moving
 const SEND_EVERY_MS = 40; // coalesce slider moves
 const TOAST_MS = 1600;
@@ -58,7 +61,26 @@ class Store {
   }
 
   // ------------------------------------------------------------ links --
-  async connect(kind: LinkKind, pin = "") {
+  /** At start: reconnects the way the last visit was connected, so a
+   * reload doesn't go back to the connect view. Over Bluetooth this needs
+   * the browser to let the site reuse the knob without the picker. */
+  async resume() {
+    const kind = localStorage.getItem(LINK_KEY);
+    if (kind === "wifi" && wifiAvailable && /^\d{6}$/.test(this.savedPin)) {
+      await this.connect("wifi", this.savedPin);
+    } else if (kind === "ble") {
+      this.connectMsg = "Reconnecting over Bluetooth...";
+      this.emit();
+      const dev = await BleLink.remembered(localStorage.getItem(BLE_KEY) || "");
+      if (dev) await this.connect("ble", "", dev);
+      if (!this.link) {
+        this.connectMsg = "Tap Connect over Bluetooth to reconnect.";
+        this.emit();
+      }
+    }
+  }
+
+  async connect(kind: LinkKind, pin = "", device: BluetoothDevice | null = null) {
     if (kind === "wifi" && !/^\d{6}$/.test(pin)) {
       this.connectMsg = "Enter the 6-digit PIN";
       this.emit();
@@ -67,14 +89,20 @@ class Store {
     this.link?.close();
     this.connectMsg = "Connecting...";
     this.emit();
-    const L = kind === "wifi" ? WsLink : BleLink;
-    const link: Link = new L(
-      (m) => this.onMessage(m),
-      () => this.onClosed(link, pin),
-    );
+    const onMessage = (m: Incoming) => this.onMessage(m);
+    const onClose = () => this.onClosed(link, pin);
+    const link: Link = kind === "wifi" ? new WsLink(onMessage, onClose) : new BleLink(onMessage, onClose, device);
     try {
-      await link.open();
+      const opening = link.open();
+      // A remembered knob that is off or out of range: don't wait forever.
+      await (device
+        ? Promise.race([
+            opening,
+            new Promise((_, no) => setTimeout(() => no(new Error("The knob didn't answer")), RESUME_MS)),
+          ])
+        : opening);
     } catch (e) {
+      link.close();
       this.connectMsg = e instanceof Error && e.message ? e.message : "Connection failed";
       this.emit();
       return;
@@ -82,12 +110,17 @@ class Store {
     this.link = link;
     this.want = kind;
     if (pin) localStorage.setItem(PIN_KEY, pin);
+    localStorage.setItem(LINK_KEY, kind);
+    if (link instanceof BleLink) localStorage.setItem(BLE_KEY, link.deviceId);
     // Over Bluetooth the pairing authenticates the link; the knob ignores the PIN.
     link.send({ cmd: "hello", pin });
     this.emit();
   }
 
-  disconnect(msg = "") {
+  /** `forget`: the user disconnected (or the PIN was refused): a reload
+   * stays on the connect view. */
+  disconnect(msg = "", forget = false) {
+    if (forget) localStorage.removeItem(LINK_KEY);
     this.want = null;
     this.link?.close();
     this.link = null;
@@ -114,7 +147,7 @@ class Store {
     switch (m.type) {
       case "error":
         if (/PIN|attempts|hello/.test(m.msg)) {
-          this.disconnect(m.msg);
+          this.disconnect(m.msg, true);
           return;
         }
         this.showToast(m.msg, colors.bad);

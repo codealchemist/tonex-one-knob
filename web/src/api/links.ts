@@ -22,6 +22,11 @@ function parse(text: string, onMessage: OnMessage) {
   }
 }
 
+/** The knob serves this page over plain http (as do tools/web_bridge.py and
+ * the Vite dev server). Hosted over https (Netlify) the knob's WebSocket is
+ * out of reach, so that copy is Bluetooth only. */
+export const wifiAvailable = location.protocol === "http:" && !!location.host;
+
 /** WebSocket at /ws on the page's own host: the knob, or the dev bridge. */
 export class WsLink implements Link {
   readonly kind = "wifi";
@@ -76,11 +81,28 @@ export class BleLink implements Link {
   constructor(
     private onMessage: OnMessage,
     private onClose: OnClose,
+    /** a device chosen before (remembered()); otherwise open() shows the picker */
+    private known: BluetoothDevice | null = null,
   ) {}
+
+  /** The knob picked on an earlier visit, if the browser lets this site use
+   * it again without the picker (Chrome's getDevices()). */
+  static async remembered(id: string): Promise<BluetoothDevice | null> {
+    if (!id || !navigator.bluetooth?.getDevices) return null;
+    try {
+      return (await navigator.bluetooth.getDevices()).find((d) => d.id === id) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  get deviceId(): string {
+    return this.dev?.id ?? "";
+  }
 
   async open() {
     if (!navigator.bluetooth) throw new Error("This browser has no Web Bluetooth");
-    const dev = await navigator.bluetooth.requestDevice({ filters: [{ services: [SVC] }] });
+    const dev = this.known ?? (await navigator.bluetooth.requestDevice({ filters: [{ services: [SVC] }] }));
     this.dev = dev;
     dev.addEventListener("gattserverdisconnected", () => this.onClose());
     if (!dev.gatt) throw new Error("Bluetooth device has no GATT server");

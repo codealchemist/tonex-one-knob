@@ -1,11 +1,11 @@
 // First screen: connect over Wi-Fi (PIN) or Bluetooth (pairing code).
 import { useEffect, useState } from "preact/hooks";
+import { wifiAvailable } from "../api/links";
 import type { Store } from "../api/store";
 
-// The knob serves this page over plain http (as do tools/web_bridge.py and
-// the Vite dev server). Hosted over https (Netlify) the knob's WebSocket is
-// out of reach, so that copy is Bluetooth only: no PIN, pairing does the job.
-const servedByKnob = location.protocol === "http:" && !!location.host;
+// Hosted over https (Netlify) the app is Bluetooth only: no PIN, pairing
+// does the job (wifiAvailable in api/links.ts).
+const servedByKnob = wifiAvailable;
 
 // The QR code on the knob opens http://192.168.4.1/#pin=123456
 const hashPin = location.hash.match(/pin=(\d{6})/)?.[1] ?? "";

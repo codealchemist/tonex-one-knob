@@ -19,12 +19,15 @@ interface BluetoothRemoteGATTServer {
 }
 
 interface BluetoothDevice extends EventTarget {
+  readonly id: string;
   readonly name?: string;
   readonly gatt?: BluetoothRemoteGATTServer;
 }
 
 interface Bluetooth {
   requestDevice(options: { filters: { services: string[] }[] }): Promise<BluetoothDevice>;
+  /** Devices this site may use again without the picker (not in every browser). */
+  getDevices?(): Promise<BluetoothDevice[]>;
 }
 
 interface Navigator {
