@@ -88,4 +88,5 @@ export type Outgoing =
   | { cmd: "global"; id: number; value: number }
   | { cmd: "slot"; slot: number }
   | { cmd: "load"; slot: number; preset: number }
+  | { cmd: "meta" }
   | { cmd: "resync" };

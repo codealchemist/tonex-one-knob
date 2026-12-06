@@ -15,11 +15,16 @@ type OnMessage = (msg: Incoming) => void;
 type OnClose = () => void;
 
 function parse(text: string, onMessage: OnMessage) {
+  let msg: Incoming;
   try {
-    onMessage(JSON.parse(text) as Incoming);
+    msg = JSON.parse(text) as Incoming;
   } catch {
-    // not JSON: ignore
+    // A message cut short (a lost Bluetooth notification): the app asks
+    // again for what it misses.
+    console.warn(`dropped a message that isn't JSON (${text.length} bytes): ${text.slice(0, 60)}`);
+    return;
   }
+  onMessage(msg);
 }
 
 /** The knob serves this page over plain http (as do tools/web_bridge.py and

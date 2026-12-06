@@ -16,6 +16,7 @@ const PIN_KEY = "tonexknob.pin";
 const LINK_KEY = "tonexknob.link"; // last link ("wifi" / "ble"), resumed on reload
 const BLE_KEY = "tonexknob.ble"; // id of the knob picked over Bluetooth
 const RESUME_MS = 10000; // give up reconnecting to a remembered knob
+const META_RETRY_MS = 2000; // ask again for definitions that went missing
 const HOLD_MS = 600; // ignore the knob's echo of a value the user is moving
 const SEND_EVERY_MS = 40; // coalesce slider moves
 const TOAST_MS = 1600;
@@ -38,6 +39,7 @@ class Store {
   private busy = new Map<string, number>(); // "p3" / "g0" -> hold until
   private pending = new Map<string, Outgoing>();
   private flushTimer = 0;
+  private metaAsked = 0;
   private toastTimer = 0;
   private listeners = new Set<() => void>();
 
@@ -161,6 +163,13 @@ class Store {
         break;
       case "state":
         this.applyState(m);
+        // The definitions (volume, chain) come once, after hello. Over
+        // Bluetooth they span dozens of notifications, and one lost
+        // notification loses the whole message: ask again.
+        if (!this.meta && performance.now() - this.metaAsked > META_RETRY_MS) {
+          this.metaAsked = performance.now();
+          this.send({ cmd: "meta" });
+        }
         break;
     }
     this.emit();
