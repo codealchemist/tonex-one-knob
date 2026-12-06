@@ -1,5 +1,5 @@
 // Views with their own URL, kept in the hash (#/presets/a, #/chain/amp,
-// #/settings)
+// #/settings, #/look)
 // so the knob's web server and Netlify serve the same page for every route,
 // and the phone's back button and gesture go back a view.
 import { useEffect, useState } from "preact/hooks";
@@ -10,7 +10,9 @@ export type Route =
   | { name: "presets"; slot: number }
   /** one block of the signal chain, by its tag in lower case ("amp") */
   | { name: "block"; tag: string }
-  | { name: "settings" };
+  | { name: "settings" }
+  /** the amp look of the live preset */
+  | { name: "look" };
 
 const MAIN: Route = { name: "main" };
 
@@ -23,6 +25,7 @@ export function parse(hash: string): Route {
   const b = /^#\/chain\/([a-z]+)$/i.exec(hash);
   if (b) return { name: "block", tag: b[1].toLowerCase() };
   if (hash === "#/settings") return { name: "settings" };
+  if (hash === "#/look") return { name: "look" };
   return MAIN;
 }
 
@@ -30,6 +33,7 @@ export function href(route: Route): string {
   if (route.name === "presets") return `#/presets/${SLOTS[route.slot].toLowerCase()}`;
   if (route.name === "block") return `#/chain/${route.tag}`;
   if (route.name === "settings") return "#/settings";
+  if (route.name === "look") return "#/look";
   return "#/";
 }
 

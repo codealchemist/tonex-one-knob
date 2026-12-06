@@ -6,7 +6,9 @@ import { G, SLOTS } from "../api/types";
 import { tones } from "../lib/color";
 import { presetNo } from "../lib/format";
 import { Chain } from "./Chain";
-import { GearIcon } from "./icons";
+import { lookFor, useLooks } from "../lib/looks";
+import { Amp } from "./Amp";
+import { AmpIcon, GearIcon } from "./icons";
 import { Knob } from "./Knob";
 import { PedalStatus } from "./PedalStatus";
 
@@ -16,9 +18,10 @@ interface Props {
   store: Store;
   onPresets: () => void;
   onSettings: () => void;
+  onLook: () => void;
 }
 
-export function MainView({ store, onPresets, onSettings }: Props) {
+export function MainView({ store, onPresets, onSettings, onLook }: Props) {
   return (
     <section>
       <Header store={store} onSettings={onSettings} />
@@ -26,7 +29,7 @@ export function MainView({ store, onPresets, onSettings }: Props) {
         <div class="col">
           <PedalStatus store={store} />
           <Slots store={store} onPresets={onPresets} />
-          <AmpCard store={store} onPresets={onPresets} />
+          <AmpCard store={store} onPresets={onPresets} onLook={onLook} />
         </div>
         <div class="col">
           <h2>Signal chain</h2>
@@ -95,45 +98,46 @@ function Slots({ store, onPresets }: { store: Store; onPresets: () => void }) {
   );
 }
 
-/** The live preset drawn as an amp head of our own design (not the pedal's
- * skins, which the pedal doesn't report), tinted with the preset's colour:
- * name on the panel, the pedal's master volume as its knob, grille below. */
-function AmpCard({ store, onPresets }: { store: Store; onPresets: () => void }) {
+/** The live preset drawn as an amp (lib/looks.ts: our own archetypes, not
+ * the pedal's skins, which it doesn't report), tinted with the preset's
+ * colour: name on its panel, the pedal's master volume as its knob. */
+function AmpCard({ store, onPresets, onLook }: { store: Store; onPresets: () => void; onLook: () => void }) {
+  useLooks();
   const { st, meta } = store;
   const slot = st?.current ?? 0;
   const p = store.ready && st?.slots ? st.slots[slot] : -1;
+  const name = p >= 0 ? st?.names[p] ?? "" : "";
   const volDef = meta?.globals[G.VOLUME];
   const vol = st?.globals?.[G.VOLUME];
   return (
-    <div class="amp" style={tones(p >= 0 ? st?.colors[p] : colors.accent)}>
-      <div class="handle" aria-hidden="true" />
-      <div class="head">
-        <div class="panel">
-          <div class="plate">
-            <div class="label">
-              <span class={p >= 0 ? "jewel on" : "jewel"} aria-hidden="true" />
-              {p >= 0 ? `Slot ${SLOTS[slot]}  ·  preset ${presetNo(p)}` : "Live preset"}
-            </div>
-            <div class="title">{p >= 0 ? st?.names[p] || "..." : "-"}</div>
-            <button class="btn" aria-label="Change preset" onClick={onPresets} disabled={!store.ready}>
-              Change
-            </button>
-          </div>
-          {volDef && vol !== undefined ? (
-            <Knob
-              def={volDef}
-              value={vol}
-              onChange={(v) => store.setGlobal(G.VOLUME, v)}
-              name="Master volume"
-              caption="MASTER"
-              disabled={!store.ready}
-            />
-          ) : (
-            <div class="knob is-off" aria-hidden="true" />
-          )}
+    <Amp look={p >= 0 && name ? lookFor(name) : "brit"} color={p >= 0 ? st?.colors[p] : colors.accent}>
+      <div class="plate">
+        <div class="label">
+          <span class={p >= 0 ? "jewel on" : "jewel"} aria-hidden="true" />
+          {p >= 0 ? `Slot ${SLOTS[slot]}  ·  preset ${presetNo(p)}` : "Live preset"}
         </div>
-        <div class="grille" aria-hidden="true" />
+        <div class="title">{p >= 0 ? name || "..." : "-"}</div>
+        <div class="actions">
+          <button class="btn" aria-label="Change preset" onClick={onPresets} disabled={!store.ready}>
+            Change
+          </button>
+          <button class="btn icon" aria-label="Amp look" onClick={onLook} disabled={p < 0 || !name}>
+            <AmpIcon />
+          </button>
+        </div>
       </div>
-    </div>
+      {volDef && vol !== undefined ? (
+        <Knob
+          def={volDef}
+          value={vol}
+          onChange={(v) => store.setGlobal(G.VOLUME, v)}
+          name="Master volume"
+          caption="MASTER"
+          disabled={!store.ready}
+        />
+      ) : (
+        <div class="knob is-off" aria-hidden="true" />
+      )}
+    </Amp>
   );
 }

@@ -175,8 +175,9 @@ off. `npm run build` type-checks and writes one self-contained
 | `src/api/links.ts` | Wi-Fi (WebSocket) and Bluetooth LE transports |
 | `src/api/store.ts` | app state, commands to the knob, `useStore()` |
 | `src/lib/color.ts` | contrast rules for pedal colours (as `src/ui/theme.h`) |
-| `src/components/` | views: connect, main (slots, preset, volume, chain), preset list, chain block (with Revert), pedal settings; `ViewHeader` is their shared top bar |
-| `src/lib/route.ts` | view URLs in the hash: `#/` main, `#/presets/a` preset list for slot A, `#/chain/amp` a chain block, `#/settings` |
+| `src/components/` | views: connect, main (slots, the live preset as an amp with the Master knob, chain), preset list, chain block (with Revert), amp look, pedal settings; `ViewHeader` is their shared top bar |
+| `src/lib/looks.ts` | the six amp looks (our own generic archetypes); the look per preset, chosen or guessed from its name, remembered on the device |
+| `src/lib/route.ts` | view URLs in the hash: `#/` main, `#/presets/a` preset list for slot A, `#/chain/amp` a chain block, `#/settings`, `#/look` the live preset's amp look |
 | `src/styles.css` | the whole stylesheet; two columns from 900 px wide |
 | `sw.js`, `public/` | service worker, manifest and icons (hosted build only) |
 
