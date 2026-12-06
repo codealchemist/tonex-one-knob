@@ -164,7 +164,8 @@ off. `npm run build` type-checks and writes one self-contained
 | `src/api/links.ts` | Wi-Fi (WebSocket) and Bluetooth LE transports |
 | `src/api/store.ts` | app state, commands to the knob, `useStore()` |
 | `src/lib/color.ts` | contrast rules for pedal colours (as `src/ui/theme.h`) |
-| `src/components/` | screens: connect, main (slots, preset, volume, chain), sheets |
+| `src/components/` | views: connect, main (slots, preset, volume, chain), preset list; settings sheet |
+| `src/lib/route.ts` | view URLs in the hash: `#/` main, `#/presets/a` preset list for slot A |
 | `src/styles.css` | the whole stylesheet; two columns from 900 px wide |
 | `sw.js`, `public/` | service worker, manifest and icons (hosted build only) |
 

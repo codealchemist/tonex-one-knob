@@ -1,52 +1,65 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { useStore } from "../api/store";
-import { SLOTS } from "../api/types";
 import { tones } from "../lib/color";
+import { go, useRoute } from "../lib/route";
 import { ConnectView } from "./ConnectView";
 import { MainView } from "./MainView";
-import { PedalSettings, PresetList, Sheet } from "./Sheets";
-
-type SheetName = "presets" | "settings" | null;
+import { PresetsView } from "./PresetsView";
+import { PedalSettings, Sheet } from "./Sheets";
 
 export function App() {
   const store = useStore();
-  const [sheet, setSheet] = useState<SheetName>(null);
-  const close = () => setSheet(null);
+  const route = useRoute();
+  const [settings, setSettings] = useState(false);
+  const close = () => setSettings(false);
+  const onMain = store.view === "main" && route.name === "main";
 
-  // Leaving the main view (disconnect) closes any sheet.
+  // The settings sheet belongs to the main view: leaving it closes the sheet.
   useEffect(() => {
-    if (store.view !== "main") setSheet(null);
-  }, [store.view]);
+    if (!onMain) setSettings(false);
+  }, [onMain]);
 
   useEffect(() => {
-    if (!sheet) return;
+    if (!settings) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [sheet]);
+  }, [settings]);
+
+  // The main view stays mounted while another view is open (open blocks of
+  // the chain survive); coming back restores its scroll and focus.
+  const saved = useRef({ y: 0, focus: null as HTMLElement | null });
+  const wasMain = useRef(onMain);
+  useLayoutEffect(() => {
+    if (wasMain.current && !onMain) {
+      saved.current = { y: scrollY, focus: document.activeElement as HTMLElement | null };
+    } else if (!wasMain.current && onMain) {
+      scrollTo(0, saved.current.y);
+      saved.current.focus?.focus({ preventScroll: true });
+    }
+    wasMain.current = onMain;
+  }, [onMain]);
 
   const toast = store.toast;
+  const openPresets = (slot: number) => store.ready && go({ name: "presets", slot });
   return (
     <>
       {store.view === "connect" ? (
         <ConnectView store={store} />
       ) : (
-        <MainView
-          store={store}
-          onPresets={() => store.ready && setSheet("presets")}
-          onSettings={() => setSheet("settings")}
-        />
+        <>
+          <div hidden={route.name !== "main"}>
+            <MainView
+              store={store}
+              onPresets={() => openPresets(store.st?.current ?? 0)}
+              onSettings={() => setSettings(true)}
+            />
+          </div>
+          {route.name === "presets" && <PresetsView store={store} slot={route.slot} />}
+        </>
       )}
-      <div class={sheet ? "scrim show" : "scrim"} onClick={close} />
-      <Sheet
-        id="presets"
-        title={`Load into slot ${SLOTS[store.st?.current ?? 0]}`}
-        open={sheet === "presets"}
-        onClose={close}
-      >
-        {sheet === "presets" && <PresetList store={store} onDone={close} />}
-      </Sheet>
-      <Sheet id="settings" title="Pedal settings" open={sheet === "settings"} onClose={close}>
+      <div class={settings ? "scrim show" : "scrim"} onClick={close} />
+      <Sheet id="settings" title="Pedal settings" open={settings} onClose={close}>
         <PedalSettings store={store} onDone={close} />
       </Sheet>
       <div class={toast ? "toast show" : "toast"} role="status" style={toast ? tones(toast.color) : undefined}>

@@ -1,10 +1,8 @@
-// Bottom sheets (side panel on wide screens): preset list and pedal settings.
+// Bottom sheet (centred panel on wide screens) for the pedal settings.
 import type { ComponentChildren } from "preact";
 import type { Store } from "../api/store";
 import { colors } from "../api/store";
-import { G, SLOTS } from "../api/types";
-import { tones } from "../lib/color";
-import { presetNo } from "../lib/format";
+import { G } from "../api/types";
 import { Control } from "./Control";
 
 interface SheetProps {
@@ -33,33 +31,6 @@ export function Sheet({ id, title, open, onClose, children }: SheetProps) {
         </button>
       </div>
       <div class="wrap">{children}</div>
-    </div>
-  );
-}
-
-export function PresetList({ store, onDone }: { store: Store; onDone: () => void }) {
-  const { st } = store;
-  if (!st || !store.ready || !st.slots) return null;
-  const slot = st.current ?? 0;
-  const slots = st.slots;
-  return (
-    <div class="plist">
-      {st.names.map((name, i) => (
-        <button
-          key={i}
-          class={slots[slot] === i ? "pitem cur" : "pitem"}
-          style={tones(st.colors[i])}
-          onClick={() => {
-            store.loadPreset(slot, i);
-            onDone();
-          }}
-        >
-          <span class="pn">{presetNo(i)}</span>
-          <span class="pc" />
-          <span class="pname">{name || "..."}</span>
-          <span class="marks">{SLOTS.filter((_, k) => slots[k] === i).join(" ")}</span>
-        </button>
-      ))}
     </div>
   );
 }
