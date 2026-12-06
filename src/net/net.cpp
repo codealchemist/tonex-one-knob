@@ -266,7 +266,9 @@ class ServerCb : public BLEServerCallbacks {
     for (int i = 0; i < n; i++) known |= ble_addr_cmp(&peers[i], &d->peer_id_addr) == 0;
     logf(TAG, "BLE connected: %s, %s (%d of %d paired)", addrText(d->peer_id_addr).c_str(),
          known ? "paired before" : "not paired here", n, CONFIG_BT_NIMBLE_MAX_BONDS);
-    BLESecurity::startSecurity(d->conn_handle);
+    // A bonded phone encrypts the link itself: asking again then hangs the
+    // security procedure until its 30 s timeout drops the link.
+    if (!d->sec_state.encrypted) BLESecurity::startSecurity(d->conn_handle);
   }
   void onDisconnect(BLEServer*, ble_gap_conn_desc*) override {
     gBleConn = false;
