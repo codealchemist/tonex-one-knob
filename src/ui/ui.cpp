@@ -313,6 +313,9 @@ class ListScreen : public Screen {
   void refresh() override {
     bar_.set(titleChip_, titleColor_, title_, titleRight());
     for (size_t i = 0; i < rows_.size(); i++) updateRow(static_cast<int>(i));
+    // The accent follows the pedal (a slot's preset colour): a screen built
+    // before the model caught up (right after loading a preset) restyles.
+    if (accent_ != drawnAccent_) restyleAccent();
     if (editing_ >= 0) updateEditor();
   }
 
@@ -349,6 +352,7 @@ class ListScreen : public Screen {
     rows_.clear();
     buildRows();
     for (Row& r : rows_) makeRow(r);
+    drawnAccent_ = accent_;
     if (rows_.empty()) return;
     if (focus_ >= static_cast<int>(rows_.size())) focus_ = static_cast<int>(rows_.size()) - 1;
     if (focus_ < 0) focus_ = 0;
@@ -357,6 +361,13 @@ class ListScreen : public Screen {
   }
 
   uint32_t rowAccent(const Row& r) const { return r.color ? r.color : accent_; }
+
+  void restyleAccent() {
+    drawnAccent_ = accent_;
+    for (Row& r : rows_)
+      if (r.header) lv_obj_set_style_text_color(r.lbl, theme::c(ink(accent_)), 0);
+    applyFocus(false);
+  }
 
   void makeRow(Row& r) {
     constexpr int w = kScreenW - 8;
@@ -548,6 +559,7 @@ class ListScreen : public Screen {
   std::string titleChip_;
   uint32_t titleColor_ = theme::kMuted;
   uint32_t accent_ = theme::kAccent;
+  uint32_t drawnAccent_ = theme::kAccent;  // the accent rows were last styled with
   std::vector<Row> rows_;
   int focus_ = 0;
   int editing_ = -1;
@@ -638,11 +650,11 @@ class PresetPicker : public ListScreen {
           if (gM.state.slotPreset[k] == i) s += kSlotName[k];
         return s;
       };
+      // Load and go straight back: the slot screen shows the new preset at
+      // once (the model updates before the pedal answers), so no toast
+      // covering the screen while the knob is wanted again.
       r.press = [i, slot]() {
         client::loadPreset(static_cast<Slot>(slot), i);
-        char msg[48];
-        snprintf(msg, sizeof msg, "%s: %s", kSlotName[slot], presetName(i));
-        toast(msg, presetColor(i, theme::kSlotColor[slot]));
         pop();
       };
       rows_.push_back(std::move(r));
