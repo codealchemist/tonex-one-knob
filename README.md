@@ -168,17 +168,21 @@ off. `npm run build` type-checks and writes one self-contained
 | `src/styles.css` | the whole stylesheet; two columns from 900 px wide |
 | `sw.js`, `public/` | service worker, manifest and icons (hosted build only) |
 
-Live editing against the real knob (USB cable, dev mode): run the bridge,
-then the dev server, and open http://localhost:5174. The dev server
-forwards `/ws` to the bridge, so edits reload while the app stays
-connected to the firmware.
+Dev mode: start the dev server from the project root and open
+http://127.0.0.1:5174. Edits reload the page, and Bluetooth works from
+there as it is.
 
 ```bash
-python3 -I tools/web_bridge.py /dev/cu.usbmodem14401
+./dev-web.sh
 ```
 
+To use the Wi-Fi option over the USB cable instead, give the knob's serial
+port (`ls /dev/cu.usbmodem*`). The script also starts the bridge
+(`tools/web_bridge.py`), and the dev server forwards `/ws` to it, so edits
+reload while the app stays connected to the firmware. Ctrl-C stops both.
+
 ```bash
-cd web && npm run dev
+./dev-web.sh /dev/cu.usbmodem14401
 ```
 
 ## Wiring
