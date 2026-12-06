@@ -40,6 +40,7 @@ class Store {
   private pending = new Map<string, Outgoing>();
   private flushTimer = 0;
   private metaAsked = 0;
+  private attempt = 0; // the latest connect(); an older one that finishes late gives up
   private toastTimer = 0;
   private listeners = new Set<() => void>();
 
@@ -89,6 +90,7 @@ class Store {
       return;
     }
     this.link?.close();
+    const attempt = ++this.attempt;
     this.connectMsg = "Connecting...";
     this.emit();
     const onMessage = (m: Incoming) => this.onMessage(m);
@@ -105,8 +107,13 @@ class Store {
         : opening);
     } catch (e) {
       link.close();
+      if (attempt !== this.attempt) return;
       this.connectMsg = e instanceof Error && e.message ? e.message : "Connection failed";
       this.emit();
+      return;
+    }
+    if (attempt !== this.attempt) {
+      link.close(); // cancelled (cancelConnect) or replaced while opening
       return;
     }
     this.link = link;
@@ -116,6 +123,13 @@ class Store {
     if (link instanceof BleLink) localStorage.setItem(BLE_KEY, link.deviceId);
     // Over Bluetooth the pairing authenticates the link; the knob ignores the PIN.
     link.send({ cmd: "hello", pin });
+    this.emit();
+  }
+
+  /** Stops a connect still opening, and clears the connect view's message. */
+  cancelConnect() {
+    this.attempt++;
+    this.connectMsg = "";
     this.emit();
   }
 

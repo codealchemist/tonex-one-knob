@@ -77,7 +77,8 @@ into one file the knob serves: no internet or app store needed).
 1. On the knob: **Settings › Connect phone**. Page 1 is a QR code that
    joins the knob's Wi-Fi (`ToneX-Knob-XXXX`, WPA2, random password).
 2. Turn to page 2: a QR code that opens `http://192.168.4.1` with the PIN
-   filled in. (Or open that address and type the 6-digit PIN.)
+   filled in. (Or open that address, tap *Connect over Wi-Fi* and type
+   the 6-digit PIN.)
 3. If Android says the network has no internet, choose to stay connected.
 
 **Over Bluetooth** (Chrome on Android): Web Bluetooth only works in
