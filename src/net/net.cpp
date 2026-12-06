@@ -238,7 +238,6 @@ BLECharacteristic* gTx = nullptr;
 std::atomic<bool> gBleConn{false};
 std::atomic<uint32_t> gPasskey{0};
 std::atomic<uint16_t> gMtu{23};
-std::atomic<bool> gBleWantState{false};
 std::atomic<bool> gBleSubscribed{false};  // the phone listens to TX notifications
 std::string gBleRx;                     // under gLock
 std::vector<std::string> gBleInbox;     // complete messages, under gLock
@@ -319,8 +318,10 @@ class RxCb : public BLECharacteristicCallbacks {
 
 class TxCb : public BLECharacteristicCallbacks {
   void onSubscribe(BLECharacteristic*, ble_gap_conn_desc*, uint16_t subValue) override {
+    // Nothing is pushed here: macOS restores a bonded Mac's subscription the
+    // moment it reconnects, before the app runs, and a burst of ~10 KB then
+    // stalls the app's service discovery. The app asks with "hello".
     gBleSubscribed = subValue != 0;
-    if (subValue) gBleWantState = true;  // a new subscriber gets everything
   }
 };
 
@@ -442,13 +443,9 @@ void task(void*) {
       inbox.swap(gBleInbox);
     }
     for (auto& msg : inbox) {
+      if (msg.find("\"hello\"") != std::string::npos) logf(TAG, "BLE: the app said hello");
       std::vector<std::string> out;
       api::handle(msg.data(), msg.size(), bleClient, out);
-      for (auto& s : out) bleSend(s);
-    }
-    if (gBleWantState.exchange(false)) {
-      std::vector<std::string> out;
-      api::handle("{\"cmd\":\"hello\"}", 15, bleClient, out);
       for (auto& s : out) bleSend(s);
     }
 
