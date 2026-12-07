@@ -1309,15 +1309,37 @@ class PairingOverlay {
 };
 PairingOverlay gPairing;
 
+// The ambient LED in a screen colour: the WS2812 is linear, screen colours
+// are sRGB, so decode them first or every hue washes towards white (orange
+// shows as yellow). Then scale so the brightest channel is `level`: dark
+// preset colours keep their hue instead of rounding down to a few steps.
+uint32_t ledColor(uint32_t rgb, uint8_t level) {
+  float lin[3];
+  float top = 0;
+  for (int i = 0; i < 3; ++i) {
+    lin[i] = powf(((rgb >> (16 - 8 * i)) & 0xFF) / 255.0f, 2.2f);
+    top = std::max(top, lin[i]);
+  }
+  if (top <= 0) return 0;
+  uint32_t out = 0;
+  for (int i = 0; i < 3; ++i) out = (out << 8) | static_cast<uint32_t>(lroundf(lin[i] / top * level));
+  return out;
+}
+
 void updateLed() {
   if (gM.version == gLastLedVersion) return;
   gLastLedVersion = gM.version;
   uint32_t c = 0;
   if (gM.ready() && gM.haveState) {
-    c = gM.state.bypass ? 0x200000 : theme::shade(slotColor(static_cast<int>(gM.state.currentSlot)), 24);
+    // The live preset's colour, as the screen and the app show it.
+    c = gM.state.bypass ? 0x200000 : ledColor(slotColor(static_cast<int>(gM.state.currentSlot)), 64);
   } else if (gM.phase != Phase::Disconnected) {
     c = 0x100800;
   }
+  static uint32_t shown = 0xFFFFFFFF;
+  if (c == shown) return;
+  shown = c;
+  logf("led", "#%06lX", static_cast<unsigned long>(c));
   rgbLedWrite(PIN_RGB_LED, (c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF);
 }
 
