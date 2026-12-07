@@ -412,7 +412,12 @@ void refreshMain() {
   // The hub's name takes what the battery leaves (shortened with dots).
   lv_obj_update_layout(gMain.bat);
   lv_obj_set_width(gMain.hub, std::max(40, static_cast<int>(lv_obj_get_x(gMain.bat)) - 24 - 6));
-  lv_label_set_text(gMain.hub, (hublink::hubName() + (m.sim ? " (simulator)" : "")).c_str());
+  // Only the hub's id ("ToneX Knob 1370" -> "1370"): the full name didn't
+  // fit beside the battery; Settings shows it whole.
+  std::string id = hublink::hubName();
+  const size_t sp = id.rfind(' ');
+  if (sp != std::string::npos) id.erase(0, sp + 1);
+  lv_label_set_text(gMain.hub, (id + (m.sim ? " (sim)" : "")).c_str());
   for (int s = 0; s < 3; s++) {
     const uint32_t col = m.haveSlots ? m.slotColor(s) : theme::kSlotColor[s];
     const bool live = m.haveSlots && m.current == s;
