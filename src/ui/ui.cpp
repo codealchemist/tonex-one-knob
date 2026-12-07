@@ -1364,12 +1364,16 @@ void loop() {
   gPairing.update();
   const InputEvent ev = inputPoll();
   if (ev.type == InputType::BackLong) {
-    // Anywhere: hold BOOT to toggle bypass.
+    // Anywhere: hold BOOT to toggle bypass. Not on the hub (no screen): there
+    // a 10 s hold forgets every paired device (net.cpp), and a bypass
+    // toggled on the way, unseen, would mute the pedal.
+#ifndef KNOB_HUB
     if (gM.ready()) {
       const bool b = !gM.state.bypass;
       client::setGlobal(G_BYPASS, b ? 1 : 0);
       toast(b ? "BYPASS" : "ACTIVE", b ? theme::kBad : theme::kGood);
     }
+#endif
   } else if (ev.type != InputType::None && !gStack.empty()) {
     gStack.back()->input(ev);
   }

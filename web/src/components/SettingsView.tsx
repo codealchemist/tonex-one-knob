@@ -7,6 +7,7 @@ import { colors } from "../api/store";
 import { G } from "../api/types";
 import { back } from "../lib/route";
 import { Control } from "./Control";
+import { PairingCard } from "./PairingCard";
 import { PedalStatus } from "./PedalStatus";
 import { ViewHeader } from "./ViewHeader";
 
@@ -38,6 +39,7 @@ export function SettingsView({ store }: { store: Store }) {
           <Info name="Link" value={link ? link.name : "Offline"} />
           <Info name="Firmware" value={store.fw || "-"} />
         </div>
+        <PairingCard store={store} />
         <Diagnostics store={store} />
         <div class="stack gap-top">
           <button class="btn wide" onClick={() => store.resync()}>

@@ -11,8 +11,12 @@
 //   {"cmd":"slot","slot":1}               make slot A/B/C (0..2) live
 //   {"cmd":"load","slot":1,"preset":6}    load preset 0..19 into a slot
 //   {"cmd":"resync"}
+//   {"cmd":"pair","action":"open"}        Bluetooth pairing for one new device
+//   {"cmd":"pair","action":"stop"}        close pairing
+//   {"cmd":"pair","action":"forget","addr":"aa:bb:cc:dd:ee:ff","random":true}
 // Device -> phone ("type"): hello, meta (parameter/block definitions),
-// state (everything shown, sent on every change), error.
+// state (everything shown, sent on every change; state.pair: the paired
+// devices and the pairing window), error.
 
 #include <stddef.h>
 
@@ -34,6 +38,10 @@ void setSimulator(bool sim);
 // alone is pushed to clients too (net.cpp).
 void setLinkStatus(const char* (*status)());
 const char* linkStatus();
+// Bluetooth pairing (net.cpp): state.pair as a JSON object, and the "pair"
+// command (false with `err` set when refused).
+void setPairing(std::string (*json)(),
+                bool (*command)(const char* action, const char* addr, bool random, std::string& err));
 std::string meta();
 std::string state(const tonex::Model& m);
 // Handles one message; appends complete reply messages to `out`.

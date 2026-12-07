@@ -146,6 +146,9 @@ def main():
     text("app Revert label on fill", 0x000000, css["bad-fill"], 17)
     text("app primary button", 0x000000, css["accent"], 17)
     text("app warn banner", css["warn"], 0x2A1D05, 17)
+    # Bluetooth devices (PairingCard): "Connected" tag and the window title
+    text("app connected tag on surface", css["good"], ps1, 13)
+    text("app pairing title on surface", css["accent"], ps1, 17)
     for b in (pbg, ps1, ps2):
         mark("app border on %06X" % b, css["border"], b)
         mark("app slider thumb on %06X" % b, 0xFFFFFF, b)

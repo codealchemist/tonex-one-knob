@@ -224,6 +224,12 @@ header + .wrap.narrow { padding-top: 14px; }
 .banner .bdetail { margin-top: 4px; font-weight: 500; color: var(--text); font-size: 15px; }
 .banner .bprogress { margin-top: 10px; height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; }
 .banner .bprogress > div { height: 100%; background: var(--warn); transition: width .3s; }
+/* Bluetooth devices (PairingCard) */
+.hint { color: var(--muted); font-size: 15px; }
+.wtitle { font-weight: 700; color: var(--accent); margin-bottom: 6px; }
+.mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 15px; font-weight: 500; overflow-wrap: anywhere; }
+.tag { font-size: 13px; font-weight: 800; letter-spacing: .06em; color: var(--good); }
+.btn.small { height: 44px; padding: 0 14px; border-radius: 12px; }
 .raw { margin-top: 14px; color: var(--muted); }
 .raw summary { cursor: pointer; font-weight: 600; padding: 6px 2px; }
 .raw pre {

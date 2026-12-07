@@ -270,6 +270,20 @@ class Store {
     this.showToast("Resyncing...");
   }
 
+  /** Opens Bluetooth pairing on the hub for one new device. */
+  pairOpen() {
+    this.send({ cmd: "pair", action: "open" });
+  }
+
+  pairStop() {
+    this.send({ cmd: "pair", action: "stop" });
+  }
+
+  forgetDevice(addr: string, random: boolean) {
+    this.send({ cmd: "pair", action: "forget", addr, random });
+    this.showToast("Device forgotten");
+  }
+
   setInstallPrompt(e: BeforeInstallPromptEvent | null) {
     this.installPrompt = e;
     this.emit();

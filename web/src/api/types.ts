@@ -66,6 +66,32 @@ export interface LinkInfo {
   up: number;
 }
 
+/** A device bonded with the knob over Bluetooth. */
+export interface Bond {
+  addr: string;
+  /** random (private) address type; send it back with forget */
+  random: boolean;
+  /** connected now */
+  on: boolean;
+}
+
+/** Bluetooth pairing (firmware 0.2.0+, state.pair). */
+export interface Pairing {
+  /** the hub: a fixed code, accepted only while pairing is open */
+  fixed: boolean;
+  /** "screen": a knob that shows a code, pairs any time */
+  mode: "closed" | "auto" | "request" | "screen";
+  /** seconds until the window closes; 0 = no deadline yet */
+  left: number;
+  /** wrong codes in this window */
+  fails: number;
+  /** how the last window or attempt ended */
+  last: "" | "paired" | "wrong code" | "timed out" | "done" | "stopped" | "full" | "too many wrong codes";
+  /** places for paired devices */
+  max: number;
+  bonds: Bond[];
+}
+
 export interface State {
   type: "state";
   v: number;
@@ -85,6 +111,7 @@ export interface State {
   preset?: number;
   params?: number[];
   blocks?: BlockState[];
+  pair?: Pairing;
 }
 
 export interface Hello {
@@ -108,4 +135,6 @@ export type Outgoing =
   | { cmd: "load"; slot: number; preset: number }
   | { cmd: "meta" }
   | { cmd: "state" }
-  | { cmd: "resync" };
+  | { cmd: "resync" }
+  | { cmd: "pair"; action: "open" | "stop" }
+  | { cmd: "pair"; action: "forget"; addr: string; random: boolean };

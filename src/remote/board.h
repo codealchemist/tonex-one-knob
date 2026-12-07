@@ -1,0 +1,22 @@
+#pragma once
+
+// Waveshare ESP32-S3-Touch-LCD-1.54 (the remote): ST7789 240x240 on SPI,
+// CST816S touch on I2C, three buttons, a battery power latch. Pins from
+// Waveshare's ESP-IDF BSP for the board.
+
+#include <stdint.h>
+
+namespace board {
+
+constexpr int kScreenW = 240;
+constexpr int kScreenH = 240;
+
+enum class Button : uint8_t { None, BootShort, BootLong, PwrShort, PwrLong, PlusShort, PlusLong };
+
+void init();  // power latch first, then screen (LVGL display) and touch (LVGL pointer)
+void tick();  // LVGL timers and refresh; call often from loop()
+void setBrightness(uint8_t percent);
+Button pollButtons();
+void powerOff();  // on battery: cuts the power latch
+
+}  // namespace board

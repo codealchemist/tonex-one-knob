@@ -19,6 +19,8 @@ namespace api {
 namespace {
 
 bool gSim = false;
+std::string (*gPairJson)() = nullptr;
+bool (*gPairCmd)(const char*, const char*, bool, std::string&) = nullptr;
 
 // ------------------------------------------------------------ JSON output --
 
@@ -187,6 +189,10 @@ void setSimulator(bool sim) { gSim = sim; }
 const char* (*gLinkStatus)() = nullptr;
 void setLinkStatus(const char* (*status)()) { gLinkStatus = status; }
 const char* linkStatus() { return gLinkStatus ? gLinkStatus() : ""; }
+void setPairing(std::string (*json)(), bool (*command)(const char*, const char*, bool, std::string&)) {
+  gPairJson = json;
+  gPairCmd = command;
+}
 
 std::string meta() {
   Json j;
@@ -251,6 +257,10 @@ std::string state(const Model& m) {
     j.key("globals").open('[');
     for (int g = 0; g < G_COUNT; g++) j.v(globalOf(m, g));
     j.close(']');
+  }
+  if (gPairJson) {
+    j.key("pair");
+    j.comma().raw(gPairJson().c_str());
   }
   const bool params = m.ready() && m.haveParams && m.paramsPreset == m.activePreset();
   if (params) {
@@ -349,6 +359,21 @@ void handle(const char* msg, size_t len, Client& c, std::vector<std::string>& ou
     client::loadPreset(static_cast<Slot>(static_cast<int>(slot)), static_cast<int>(preset));
   } else if (strcmp(cmd, "resync") == 0) {
     client::resync();
+  } else if (strcmp(cmd, "pair") == 0) {
+    char action[12] = "", addr[24] = "";
+    getStr(msg, end, "action", action, sizeof action);
+    getStr(msg, end, "addr", addr, sizeof addr);
+    const bool random = std::string(msg, len).find("\"random\":true") != std::string::npos;
+    std::string err;
+    if (!gPairCmd) {
+      out.push_back(error("Bluetooth is off"));
+    } else if (!gPairCmd(action, addr, random, err)) {
+      out.push_back(error(err.c_str()));
+    } else {
+      tonex::Model m;  // the new window or list, to the one that asked at once
+      client::snapshot(m, ~0u);
+      out.push_back(state(m));
+    }
   } else {
     out.push_back(error("unknown cmd"));
   }

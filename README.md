@@ -245,6 +245,53 @@ is missing or older than `web/src`.
 pio run -e s3-lcd-147b -t upload --upload-port /dev/cu.usbmodem14401
 ```
 
+Three firmware builds share this repo:
+
+| Build | Board | What it is |
+|---|---|---|
+| `s3-lcd-147b` | Waveshare ESP32-S3-LCD-1.47B | the knob: screen and rotary encoder, wired to the pedal |
+| `s3-hub` | ESP32-S3 dual USB-C board, no screen | the hub: wired to the pedal, controlled from the app and the remote |
+| `s3-remote` | Waveshare ESP32-S3-Touch-LCD-1.54 | the remote: a touch screen that controls the pedal through the hub over Bluetooth |
+
+The hub needs its Bluetooth pairing code in `.env` (git-ignored): copy
+`.env.example` and set `PAIRING_CODE` to six digits. The build stops
+without it, or with an easy one.
+
+```bash
+pio run -e s3-hub -t upload --upload-port /dev/cu.usbmodem5C850653841
+```
+
+```bash
+pio run -e s3-remote -t upload --upload-port /dev/cu.usbmodem14401
+```
+
+### Pairing with the hub
+
+The hub has no screen, so it takes a fixed code (from `.env`), and only
+while its pairing is open:
+
+- **Nothing paired yet:** pairing is open on its own. Pair the remote and
+  a phone; it closes 2 minutes after the last one.
+- **Adding a device:** *Pair a new device* in the app's Pedal settings,
+  or in the remote's settings, opens it for one device, 2 minutes.
+- **Stop pairing** closes it; 3 wrong codes close it too.
+- **Locked out** (no paired device left): hold the hub's BOOT button 10 s.
+  It forgets every paired device and pairing opens again.
+
+The hub keeps 3 paired devices (a limit of the core's Bluetooth library):
+the app's Pedal settings lists them, with *Forget*. A phone and the remote
+can be connected at once; both see every change.
+
+### The remote
+
+First start: *Find hubs*, tap the hub, enter its code. After that it
+reconnects by itself. Main screen: slots A/B/C (tap one to switch, tap the
+live one to load a preset into it), the live preset, master volume, bypass,
+and the preset list. Buttons: PLUS next slot, BOOT bypass, PWR back to the
+main screen (hold: power off on battery). Its console (115200): `s` find
+hubs, `p` and six digits pair with the first one found, `f` forget the hub,
+`n` next slot, `b` bypass, `v` volume up, `m` show the state, `r` reboot.
+
 Protocol unit tests run on the computer, no board needed:
 
 ```bash

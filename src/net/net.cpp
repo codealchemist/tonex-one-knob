@@ -15,6 +15,7 @@
 #include <esp_wifi.h>
 #include <host/ble_hs.h>
 #include <host/ble_store.h>
+#include <esp_random.h>
 
 #include <atomic>
 #include <memory>
@@ -24,6 +25,7 @@
 #include "log.h"
 #include "net/api.h"
 #include "net/web_index.h"  // generated from web/index.html by tools/embed_web.py
+#include "pins.h"
 #include "settings.h"
 #include "tonex/client.h"
 
@@ -221,11 +223,17 @@ void wifiStop() {
 }
 
 // -------------------------------------------------------------- Bluetooth --
-// One service, two characteristics (Nordic-UART style): the phone writes
-// JSON commands to RX and gets JSON messages as notifications on TX. Each
+// One service, two characteristics (Nordic-UART style): a phone writes JSON
+// commands to RX and gets JSON messages as notifications on TX. Each
 // message ends with '\n' and may span several writes/notifications. Both
-// need an encrypted, authenticated (passkey) link: only a phone that paired
-// with the code shown on the screen can use them.
+// need an encrypted, authenticated (passkey) link: only a device that paired
+// with the code can use them. Several devices may be connected at once (a
+// phone and the touch screen): replies go to the one that asked, state to all.
+//
+// The code: on a knob with a screen, a new random one shown for every
+// pairing. On the hub (no screen, KNOB_HUB) a fixed one from .env, accepted
+// only while pairing is open: automatically while nothing is paired, or for
+// one device when a paired one asks (the app's "Pair a new device").
 
 const char* const kSvcUuid = "6e400001-b5a3-f393-e0a9-7a6b6e6f6e65";
 const char* const kRxUuid = "6e400002-b5a3-f393-e0a9-7a6b6e6f6e65";
@@ -235,23 +243,46 @@ bool gBleInit = false;
 bool gBleUp = false;
 BLEServer* gBleServer = nullptr;
 BLECharacteristic* gTx = nullptr;
-std::atomic<bool> gBleConn{false};
 os_mempool gBlePoolMem;  // the larger pool for outgoing packets (enlargeBlePool)
 os_mbuf_pool gBlePool;
 bool gBlePoolOurs = false;
 
-std::atomic<uint32_t> gPasskey{0};
-std::atomic<uint16_t> gMtu{23};
-std::atomic<bool> gBleSubscribed{false};  // the phone listens to TX notifications
-std::string gBleRx;                     // under gLock
-std::vector<std::string> gBleInbox;     // complete messages, under gLock
+struct BleConn {
+  uint16_t handle;
+  ble_addr_t id;           // the peer's identity address (as bonds store it)
+  uint16_t mtu = 23;
+  bool subscribed = false;  // listens to TX notifications
+  std::string rx;           // a message being written
+};
+std::vector<BleConn> gConns;  // under gLock
+std::atomic<int> gConnCount{0};
+struct BleMsg {
+  uint16_t handle;
+  std::string text;
+};
+std::vector<BleMsg> gBleInbox;  // complete messages, under gLock
 
-// "aa:bb:cc:dd:ee:ff (random)": the peer's identity address, as bonds store it.
+std::atomic<uint32_t> gPasskey{0};  // shown on screen while a phone pairs (knob only)
+
+BleConn* findConn(uint16_t h) {  // under gLock
+  for (auto& c : gConns)
+    if (c.handle == h) return &c;
+  return nullptr;
+}
+
+// "aa:bb:cc:dd:ee:ff": the peer's identity address, as bonds store it.
 std::string addrText(const ble_addr_t& a) {
-  char s[40];
-  snprintf(s, sizeof s, "%02x:%02x:%02x:%02x:%02x:%02x (%s)", a.val[5], a.val[4], a.val[3], a.val[2], a.val[1], a.val[0],
-           a.type == BLE_ADDR_PUBLIC ? "public" : "random");
+  char s[20];
+  snprintf(s, sizeof s, "%02x:%02x:%02x:%02x:%02x:%02x", a.val[5], a.val[4], a.val[3], a.val[2], a.val[1], a.val[0]);
   return s;
+}
+
+bool parseAddr(const char* text, bool random, ble_addr_t& out) {
+  unsigned v[6];
+  if (sscanf(text, "%2x:%2x:%2x:%2x:%2x:%2x", &v[5], &v[4], &v[3], &v[2], &v[1], &v[0]) != 6) return false;
+  for (int i = 0; i < 6; i++) out.val[i] = static_cast<uint8_t>(v[i]);
+  out.type = random ? BLE_ADDR_RANDOM : BLE_ADDR_PUBLIC;
+  return true;
 }
 
 int bondedPeers(ble_addr_t* out, int max) {
@@ -259,37 +290,184 @@ int bondedPeers(ble_addr_t* out, int max) {
   return ble_store_util_bonded_peers(out, &n, max) == 0 ? n : 0;
 }
 
+int bondCount() {
+  ble_addr_t peers[CONFIG_BT_NIMBLE_MAX_BONDS];
+  return bondedPeers(peers, CONFIG_BT_NIMBLE_MAX_BONDS);
+}
+
+// ---- pairing window (hub) ----
+
+#ifdef KNOB_PAIRING_CODE
+constexpr bool kFixedCode = true;
+constexpr uint32_t kCode = KNOB_PAIRING_CODE;
+static_assert(kCode < 1000000, "the pairing code has 6 digits");
+#else
+constexpr bool kFixedCode = false;
+constexpr uint32_t kCode = 0;
+#endif
+constexpr uint32_t kWindowMs = 120000;  // a requested window, and auto mode after its last pairing
+constexpr int kMaxFails = 3;            // wrong codes before the window closes
+
+enum class PairMode : uint8_t { Closed, Auto, Request };
+const char* const kPairModeName[] = {"closed", "auto", "request"};
+
+// Under gLock (the BLE host task and the net task both change it).
+PairMode gPairMode = PairMode::Closed;
+uint32_t gPairUntil = 0;  // millis() when it closes; 0 = not yet (auto mode before its first pairing)
+int gPairFails = 0;
+int gPairAdded = 0;
+const char* gPairLast = "";  // how the last window or attempt ended, for the app
+std::atomic<uint32_t> gPairVersion{0};  // state is pushed when it changes
+std::atomic<bool> gPasskeyAsked{false};  // a passkey pairing is under way
+
+// The stack asks for the code in every pairing: the fixed one while open,
+// otherwise a random one nobody knows, so the pairing fails.
+void applyPasskey() {  // under gLock
+  if (!kFixedCode) return;
+  uint32_t key = kCode;
+  if (gPairMode == PairMode::Closed)
+    do key = esp_random() % 1000000; while (key == kCode);
+  BLESecurity::setPassKey(true, key);
+}
+
+void pairOpen(PairMode mode) {  // under gLock
+  gPairMode = mode;
+  gPairUntil = mode == PairMode::Request ? millis() + kWindowMs : 0;
+  if (gPairUntil == 0 && mode == PairMode::Request) gPairUntil = 1;
+  gPairFails = 0;
+  gPairAdded = 0;
+  gPairLast = "";
+  applyPasskey();
+  gPairVersion++;
+  logf(TAG, mode == PairMode::Auto ? "BLE pairing open: nothing paired yet" : "BLE pairing open for one device, 2 minutes");
+}
+
+void pairClose(const char* why) {  // under gLock
+  if (gPairMode == PairMode::Closed) return;
+  gPairMode = PairMode::Closed;
+  gPairUntil = 0;
+  gPairLast = why;
+  applyPasskey();
+  gPairVersion++;
+  logf(TAG, "BLE pairing closed: %s", why);
+}
+
+// Every ~second from the net task: the window's deadline, and auto mode
+// whenever nothing is paired (first boot, or every device forgotten).
+void pairTick() {
+  if (!kFixedCode || !gBleInit) return;
+  const int bonds = bondCount();
+  Lock l;
+  if (gPairMode == PairMode::Closed && bonds == 0) pairOpen(PairMode::Auto);
+  if (gPairMode != PairMode::Closed && gPairUntil && static_cast<int32_t>(millis() - gPairUntil) >= 0)
+    pairClose(gPairAdded ? "done" : "timed out");
+}
+
+// After a pairing attempt (from the security callback).
+void pairResult(bool ok, const ble_addr_t& peer) {
+  if (!kFixedCode) return;
+  Lock l;
+  if (gPairMode == PairMode::Closed) {
+    if (!ok) logf(TAG, "BLE pairing refused: pairing is closed (open it from the app)");
+    return;
+  }
+  if (ok) {
+    gPairAdded++;
+    gPairLast = "paired";
+    logf(TAG, "BLE paired %s", addrText(peer).c_str());
+    if (gPairMode == PairMode::Request) {
+      pairClose("paired");
+    } else if (bondCount() >= CONFIG_BT_NIMBLE_MAX_BONDS) {
+      pairClose("full");
+    } else {
+      gPairUntil = millis() + kWindowMs;  // room for the next device, then closes
+      if (!gPairUntil) gPairUntil = 1;
+    }
+  } else if (++gPairFails >= kMaxFails) {
+    pairClose("too many wrong codes");
+  } else {
+    gPairLast = "wrong code";
+  }
+  gPairVersion++;
+}
+
+// The hub's BOOT button held 10 s: forget every paired device; pairing then
+// opens by itself (auto mode). The way back in when no paired phone is left.
+void bootRecovery() {
+#ifdef KNOB_HUB
+  static uint32_t downSince = 0;
+  static bool done = false;
+  if (digitalRead(PIN_BOOT) != LOW) {
+    downSince = 0;
+    done = false;
+    return;
+  }
+  if (!downSince) downSince = millis() ? millis() : 1;
+  if (done || millis() - downSince < 10000 || !gBleInit) return;
+  done = true;
+  logf(TAG, "BOOT held 10 s: forgetting every paired device");
+  if (gBleServer) {
+    std::vector<uint16_t> hs;
+    {
+      Lock l;
+      for (auto& c : gConns) hs.push_back(c.handle);
+    }
+    for (uint16_t h : hs) gBleServer->disconnect(h);
+  }
+  ble_store_clear();
+  pairTick();
+#endif
+}
+
 class ServerCb : public BLEServerCallbacks {
   void onConnect(BLEServer*, ble_gap_conn_desc* d) override {
-    gBleConn = true;
-    gMtu = 23;
+    int n;
+    {
+      Lock l;
+      if (!findConn(d->conn_handle)) gConns.push_back({d->conn_handle, d->peer_id_addr});
+      n = gConnCount = static_cast<int>(gConns.size());
+    }
     ble_addr_t peers[CONFIG_BT_NIMBLE_MAX_BONDS];
-    const int n = bondedPeers(peers, CONFIG_BT_NIMBLE_MAX_BONDS);
+    const int bonds = bondedPeers(peers, CONFIG_BT_NIMBLE_MAX_BONDS);
     bool known = false;
-    for (int i = 0; i < n; i++) known |= ble_addr_cmp(&peers[i], &d->peer_id_addr) == 0;
-    logf(TAG, "BLE connected: %s, %s (%d of %d paired)", addrText(d->peer_id_addr).c_str(),
-         known ? "paired before" : "not paired here", n, CONFIG_BT_NIMBLE_MAX_BONDS);
+    for (int i = 0; i < bonds; i++) known |= ble_addr_cmp(&peers[i], &d->peer_id_addr) == 0;
+    logf(TAG, "BLE connected: %s, %s (%d of %d paired, %d connected)", addrText(d->peer_id_addr).c_str(),
+         known ? "paired before" : "not paired here", bonds, CONFIG_BT_NIMBLE_MAX_BONDS, n);
     // A bonded phone encrypts the link itself: asking again then hangs the
     // security procedure until its 30 s timeout drops the link.
     if (!d->sec_state.encrypted) BLESecurity::startSecurity(d->conn_handle);
+    // Advertising stops with a connection: keep it on for the next device.
+    if (gBleUp && n < CONFIG_BT_NIMBLE_MAX_CONNECTIONS) BLEDevice::startAdvertising();
+    gPairVersion++;  // "connected" in the paired list
   }
-  void onDisconnect(BLEServer*, ble_gap_conn_desc*) override {
-    gBleConn = false;
-    gBleSubscribed = false;
-    gPasskey = 0;
+  void onDisconnect(BLEServer*, ble_gap_conn_desc* d) override {
+    int n;
     {
       Lock l;
-      gBleRx.clear();
+      for (size_t i = 0; i < gConns.size(); i++)
+        if (gConns[i].handle == d->conn_handle) {
+          gConns.erase(gConns.begin() + i);
+          break;
+        }
+      n = gConnCount = static_cast<int>(gConns.size());
     }
-    logf(TAG, "BLE disconnected");
+    gPasskey = 0;
+    gPasskeyAsked = false;
+    logf(TAG, "BLE disconnected: %s (%d connected)", addrText(d->peer_id_addr).c_str(), n);
     if (gBleUp) BLEDevice::startAdvertising();
+    gPairVersion++;
   }
-  void onMtuChanged(BLEServer*, ble_gap_conn_desc*, uint16_t mtu) override { gMtu = mtu; }
+  void onMtuChanged(BLEServer*, ble_gap_conn_desc* d, uint16_t mtu) override {
+    Lock l;
+    if (BleConn* c = findConn(d->conn_handle)) c->mtu = mtu;
+  }
 };
 
 class SecurityCb : public BLESecurityCallbacks {
   uint32_t onPassKeyRequest() override { return 0; }
   void onPassKeyNotify(uint32_t key) override {
+    gPasskeyAsked = true;
+    if (kFixedCode) return;  // the hub has no screen, and its code is never shown
     gPasskey = key ? key : 1000000;  // 0 means "none" to the UI
     logf(TAG, "BLE pairing: code shown on screen");
   }
@@ -300,32 +478,39 @@ class SecurityCb : public BLESecurityCallbacks {
     gPasskey = 0;
     if (!d) return;
     const auto& s = d->sec_state;
-    logf(TAG, "BLE pairing %s: %s, encrypted %d, authenticated %d, bonded %d, key %d bytes",
-         s.encrypted && s.authenticated ? "ok" : "failed", addrText(d->peer_id_addr).c_str(), s.encrypted,
-         s.authenticated, s.bonded, s.key_size);
+    const bool ok = s.encrypted && s.authenticated && s.bonded;
+    logf(TAG, "BLE security %s: %s, encrypted %d, authenticated %d, bonded %d, key %d bytes", ok ? "ok" : "failed",
+         addrText(d->peer_id_addr).c_str(), s.encrypted, s.authenticated, s.bonded, s.key_size);
+    // Only a pairing with the code counts: a paired device that just
+    // encrypts with its stored keys doesn't open or use a window.
+    if (gPasskeyAsked.exchange(false)) pairResult(ok, d->peer_id_addr);
+    gPairVersion++;
   }
 };
 
 class RxCb : public BLECharacteristicCallbacks {
-  void onWrite(BLECharacteristic* c) override {
-    String v = c->getValue();
+  void onWrite(BLECharacteristic* ch, ble_gap_conn_desc* d) override {
+    String v = ch->getValue();
     Lock l;
-    gBleRx.append(v.c_str(), v.length());
+    BleConn* c = findConn(d->conn_handle);
+    if (!c) return;
+    c->rx.append(v.c_str(), v.length());
     size_t nl;
-    while ((nl = gBleRx.find('\n')) != std::string::npos) {
-      if (nl) gBleInbox.push_back(gBleRx.substr(0, nl));
-      gBleRx.erase(0, nl + 1);
+    while ((nl = c->rx.find('\n')) != std::string::npos) {
+      if (nl) gBleInbox.push_back({c->handle, c->rx.substr(0, nl)});
+      c->rx.erase(0, nl + 1);
     }
-    if (gBleRx.size() > kMaxWsMessage) gBleRx.clear();
+    if (c->rx.size() > kMaxWsMessage) c->rx.clear();
   }
 };
 
 class TxCb : public BLECharacteristicCallbacks {
-  void onSubscribe(BLECharacteristic*, ble_gap_conn_desc*, uint16_t subValue) override {
+  void onSubscribe(BLECharacteristic*, ble_gap_conn_desc* d, uint16_t subValue) override {
     // Nothing is pushed here: macOS restores a bonded Mac's subscription the
     // moment it reconnects, before the app runs, and a burst of ~10 KB then
     // stalls the app's service discovery. The app asks with "hello".
-    gBleSubscribed = subValue != 0;
+    Lock l;
+    if (BleConn* c = findConn(d->conn_handle)) c->subscribed = subValue != 0;
   }
 };
 
@@ -339,7 +524,6 @@ constexpr int kReplyReserve = 12;
 
 bool bleNotify(uint16_t conn, const uint8_t* data, size_t n) {
   for (int attempt = 0; attempt < 100; attempt++) {  // up to ~500 ms
-    if (!gBleConn) return false;
     if (gBlePoolOurs && gBlePoolMem.mp_num_free < kReplyReserve) {
       delay(5);  // the controller is still sending earlier ones
       continue;
@@ -356,18 +540,33 @@ bool bleNotify(uint16_t conn, const uint8_t* data, size_t n) {
   return false;
 }
 
-void bleSend(const std::string& msg) {
-  if (!gTx || !gBleConn || !gBleSubscribed) return;
-  const uint16_t conn = gBleServer->getConnId();
+// To one connection, if it listens and the link is encrypted (paired).
+void bleSendTo(uint16_t conn, const std::string& msg) {
+  if (!gTx) return;
+  uint16_t mtu;
+  {
+    Lock l;
+    const BleConn* c = findConn(conn);
+    if (!c || !c->subscribed) return;
+    mtu = c->mtu;
+  }
   ble_gap_conn_desc desc;
-  // The characteristics need an encrypted link (paired); before that, nothing.
   if (ble_gap_conn_find(conn, &desc) != 0 || !desc.sec_state.encrypted) return;
-  const size_t chunk = std::max<size_t>(20, gMtu.load() - 3);
+  const size_t chunk = std::max<size_t>(20, mtu - 3);
   std::string s = msg + "\n";
   for (size_t i = 0; i < s.size(); i += chunk) {
     const size_t n = std::min(chunk, s.size() - i);
     if (!bleNotify(conn, reinterpret_cast<const uint8_t*>(&s[i]), n)) return;  // the rest is useless
   }
+}
+
+void bleBroadcast(const std::string& msg) {
+  std::vector<uint16_t> hs;
+  {
+    Lock l;
+    for (auto& c : gConns) hs.push_back(c.handle);
+  }
+  for (uint16_t h : hs) bleSendTo(h, msg);
 }
 
 // NimBLE takes every outgoing ATT packet (replies, notifications) from the
@@ -414,8 +613,13 @@ void bleStart() {
     BLEDevice::setMTU(247);
     BLEDevice::setSecurityCallbacks(new SecurityCb());
     BLESecurity* sec = new BLESecurity();
-    sec->setPassKey(false);            // random passkey...
-    sec->regenPassKeyOnConnect(true);  // ...new for every pairing
+    if (kFixedCode) {
+      Lock l;
+      applyPasskey();  // closed until pairTick() opens it
+    } else {
+      sec->setPassKey(false);            // random passkey...
+      sec->regenPassKeyOnConnect(true);  // ...new for every pairing
+    }
     sec->setCapability(ESP_IO_CAP_OUT);
     sec->setAuthenticationMode(true, true, true);  // bond, MITM, secure connections
 
@@ -439,6 +643,81 @@ void bleStart() {
   BLEDevice::startAdvertising();
   gBleUp = true;
   logf(TAG, "Bluetooth LE advertising as \"%s\"", gBleName);
+  pairTick();
+}
+
+// state.pair: the paired devices and the pairing window, for the app.
+std::string pairingJson() {
+  ble_addr_t peers[CONFIG_BT_NIMBLE_MAX_BONDS];
+  const int n = gBleInit ? bondedPeers(peers, CONFIG_BT_NIMBLE_MAX_BONDS) : 0;
+  std::string s = "{\"fixed\":";
+  s += kFixedCode ? "true" : "false";
+  char b[96];
+  {
+    Lock l;
+    const uint32_t left = gPairMode != PairMode::Closed && gPairUntil
+                              ? std::max<int32_t>(0, static_cast<int32_t>(gPairUntil - millis())) / 1000
+                              : 0;
+    // Without a fixed code (a knob with a screen) any device may pair, with
+    // the code the screen shows.
+    snprintf(b, sizeof b, ",\"mode\":\"%s\",\"left\":%lu,\"fails\":%d,\"last\":\"%s\",\"max\":%d",
+             kFixedCode ? kPairModeName[static_cast<int>(gPairMode)] : "screen", static_cast<unsigned long>(left),
+             gPairFails, gPairLast, CONFIG_BT_NIMBLE_MAX_BONDS);
+    s += b;
+    s += ",\"bonds\":[";
+    for (int i = 0; i < n; i++) {
+      bool on = false;
+      for (auto& c : gConns) on |= ble_addr_cmp(&c.id, &peers[i]) == 0;
+      snprintf(b, sizeof b, "%s{\"addr\":\"%s\",\"random\":%s,\"on\":%s}", i ? "," : "", addrText(peers[i]).c_str(),
+               peers[i].type == BLE_ADDR_PUBLIC ? "false" : "true", on ? "true" : "false");
+      s += b;
+    }
+  }
+  s += "]}";
+  return s;
+}
+
+// {"cmd":"pair","action":"open"|"stop"|"forget", "addr", "random"}: from a
+// client that is already trusted (paired link, Wi-Fi PIN or serial port).
+bool pairingCommand(const char* action, const char* addr, bool random, std::string& err) {
+  if (!gBleInit) {
+    err = "Bluetooth is off";
+    return false;
+  }
+  if (strcmp(action, "forget") == 0) {
+    ble_addr_t a;
+    if (!parseAddr(addr, random, a)) {
+      err = "forget needs addr";
+      return false;
+    }
+    const int rc = ble_gap_unpair(&a);  // drops its link too
+    logf(TAG, "BLE forget %s: %s", addrText(a).c_str(), rc == 0 ? "done" : "not paired");
+    gPairVersion++;
+    if (rc != 0) {
+      err = "not paired";
+      return false;
+    }
+    return true;
+  }
+  if (!kFixedCode) {
+    err = "this knob shows a code on its screen: pair any time";
+    return false;
+  }
+  Lock l;
+  if (strcmp(action, "open") == 0) {
+    if (bondCount() >= CONFIG_BT_NIMBLE_MAX_BONDS) {
+      err = "all " + std::to_string(CONFIG_BT_NIMBLE_MAX_BONDS) + " places are taken: forget a device first";
+      return false;
+    }
+    pairOpen(PairMode::Request);
+    return true;
+  }
+  if (strcmp(action, "stop") == 0) {
+    pairClose("stopped");
+    return true;
+  }
+  err = "pair action: open, stop or forget";
+  return false;
 }
 
 }  // namespace
@@ -461,6 +740,7 @@ void bleForgetPaired() {
   }
   const int rc = ble_store_clear();
   logf(TAG, rc == 0 ? "forgot every paired device: pair again from the phone" : "forgetting paired devices failed");
+  gPairVersion++;
 }
 
 namespace {
@@ -469,7 +749,12 @@ void bleStop() {
   if (!gBleUp) return;
   gBleUp = false;
   BLEDevice::stopAdvertising();
-  if (gBleServer && gBleConn) gBleServer->disconnect(gBleServer->getConnId());
+  std::vector<uint16_t> hs;
+  {
+    Lock l;
+    for (auto& c : gConns) hs.push_back(c.handle);
+  }
+  for (uint16_t h : hs) gBleServer->disconnect(h);
   logf(TAG, "Bluetooth off");
 }
 
@@ -481,6 +766,8 @@ void task(void*) {
   uint32_t lastPush = 0;
   bool pending = false;
   std::string lastLink;
+  uint32_t lastPairTick = 0;
+  uint32_t pairSeen = ~0u;
   api::Client bleClient;
   bleClient.authed = true;  // the link itself is authenticated
   while (true) {
@@ -488,16 +775,28 @@ void task(void*) {
 
 
     // Bluetooth commands (writes are queued by the BLE host task).
-    std::vector<std::string> inbox;
+    std::vector<BleMsg> inbox;
     {
       Lock l;
       inbox.swap(gBleInbox);
     }
     for (auto& msg : inbox) {
-      if (msg.find("\"hello\"") != std::string::npos) logf(TAG, "BLE: the app said hello");
+      if (msg.text.find("\"hello\"") != std::string::npos) logf(TAG, "BLE: the app said hello");
       std::vector<std::string> out;
-      api::handle(msg.data(), msg.size(), bleClient, out);
-      for (auto& s : out) bleSend(s);
+      api::handle(msg.text.data(), msg.text.size(), bleClient, out);
+      for (auto& s : out) bleSendTo(msg.handle, s);
+    }
+
+    // Pairing: the window's deadline once a second, BOOT held (hub), and
+    // state to every client when the window or the paired list changes.
+    if (millis() - lastPairTick > 1000) {
+      lastPairTick = millis();
+      pairTick();
+    }
+    bootRecovery();
+    if (gPairVersion != pairSeen) {
+      pairSeen = gPairVersion;
+      pending = true;
     }
 
     // State to every client when the model changes, at most ~12 per second.
@@ -509,12 +808,12 @@ void task(void*) {
       lastLink = api::linkStatus();
       pending = true;
     }
-    if (pending && millis() - lastPush > 80 && (gAuthedWs > 0 || gBleConn)) {
+    if (pending && millis() - lastPush > 80 && (gAuthedWs > 0 || gConnCount > 0)) {
       pending = false;
       lastPush = millis();
       auto msg = std::make_shared<const std::string>(api::state(m));
       wsBroadcast(msg);
-      bleSend(*msg);
+      bleBroadcast(*msg);
     }
     delay(10);
   }
@@ -530,6 +829,7 @@ void start() {
   snprintf(gBleName, sizeof gBleName, "ToneX Knob %02X%02X", mac[4], mac[5]);
   if (settings().wifiOn) wifiStart();
   if (settings().bleOn) bleStart();
+  api::setPairing(pairingJson, pairingCommand);
 
   // Stack in PSRAM (no flash access here): internal RAM is for the radios.
   xTaskCreatePinnedToCoreWithCaps(task, "net", 8192, nullptr, 2, nullptr, 1, MALLOC_CAP_SPIRAM);
@@ -551,7 +851,7 @@ const char* ssid() { return gSsid; }
 const char* bleName() { return gBleName; }
 const char* address() { return gAddr; }
 int wifiClients() { return gAuthedWs; }
-bool bleConnected() { return gBleConn; }
+bool bleConnected() { return gConnCount > 0; }
 uint32_t blePasskey() { return gPasskey.load(); }
 
 }  // namespace net
