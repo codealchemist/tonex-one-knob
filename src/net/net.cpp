@@ -522,21 +522,39 @@ class TxCb : public BLECharacteristicCallbacks {
 // message (the ~10 KB control list) would otherwise take it all.
 constexpr int kReplyReserve = 12;
 
+// Gives up only after kStuckMs with no block freed: with several devices
+// connected each link sends only every ~50 ms, and the pool drains slowly
+// (a fixed 500 ms dropped parts of the phone's first state, every time).
+// A link that is really gone ends with its supervision timeout (ENOTCONN).
+constexpr uint32_t kStuckMs = 3000;
+
 bool bleNotify(uint16_t conn, const uint8_t* data, size_t n) {
-  for (int attempt = 0; attempt < 100; attempt++) {  // up to ~500 ms
-    if (gBlePoolOurs && gBlePoolMem.mp_num_free < kReplyReserve) {
-      delay(5);  // the controller is still sending earlier ones
-      continue;
+  int rc = 0;
+  uint32_t lastProgress = millis();
+  int lastFree = gBlePoolOurs ? gBlePoolMem.mp_num_free : 0;
+  while (millis() - lastProgress < kStuckMs) {
+    if (gBlePoolOurs) {
+      const int free = gBlePoolMem.mp_num_free;
+      if (free > lastFree) lastProgress = millis();  // the controller sent some
+      lastFree = free;
+      if (free < kReplyReserve) {
+        delay(5);  // the controller is still sending earlier ones
+        continue;
+      }
     }
     os_mbuf* om = ble_hs_mbuf_from_flat(data, n);
     if (om) {
-      const int rc = ble_gatts_notify_custom(conn, gTx->getHandle(), om);  // takes om either way
+      rc = ble_gatts_notify_custom(conn, gTx->getHandle(), om);  // takes om either way
       if (rc == 0) return true;
       if (rc == BLE_HS_ENOTCONN) return false;
     }
     delay(5);  // let the controller send what it holds
   }
-  logf(TAG, "BLE notification dropped: the link is stuck");
+  ble_gap_conn_desc d;
+  const bool live = ble_gap_conn_find(conn, &d) == 0;
+  logf(TAG, "BLE notification dropped: the link is stuck (conn %u %s, rc %d, %d of %d blocks free)", conn,
+       live ? addrText(d.peer_id_addr).c_str() : "gone", rc, gBlePoolOurs ? gBlePoolMem.mp_num_free : -1,
+       gBlePoolOurs ? gBlePoolMem.mp_num_blocks : -1);
   return false;
 }
 
@@ -731,6 +749,23 @@ void bleListPaired() {
   const int n = bondedPeers(peers, CONFIG_BT_NIMBLE_MAX_BONDS);
   logf(TAG, "%d of %d paired devices:", n, CONFIG_BT_NIMBLE_MAX_BONDS);
   for (int i = 0; i < n; i++) logf(TAG, "  %s", addrText(peers[i]).c_str());
+  std::vector<BleConn> conns;
+  {
+    Lock l;
+    conns = gConns;
+  }
+  logf(TAG, "%d connected:", static_cast<int>(conns.size()));
+  for (auto& c : conns) {
+    ble_gap_conn_desc d;
+    if (ble_gap_conn_find(c.handle, &d) != 0) {
+      logf(TAG, "  conn %u: gone", c.handle);
+      continue;
+    }
+    logf(TAG, "  conn %u %s: encrypted %d, subscribed %d, mtu %u, interval %.2f ms, latency %u, timeout %u ms",
+         c.handle, addrText(d.peer_id_addr).c_str(), d.sec_state.encrypted, c.subscribed, c.mtu,
+         d.conn_itvl * 1.25, d.conn_latency, d.supervision_timeout * 10);
+  }
+  if (gBlePoolOurs) logf(TAG, "pool: %d of %d blocks free", gBlePoolMem.mp_num_free, gBlePoolMem.mp_num_blocks);
 }
 
 void bleForgetPaired() {
