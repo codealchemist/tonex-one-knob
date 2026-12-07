@@ -296,14 +296,14 @@ reconnects by itself.
   parameter opens full screen: value, slider, and -/+ one step, or the
   list of choices.
 - **Volume:** full screen, with a slider and -/+ one step (0.1).
-- **Settings:** the hub's pairing (Pair a new device / Stop pairing),
+- **Settings:** screen brightness (10-100 %, kept across restarts), the hub's pairing (Pair a new device / Stop pairing),
   pair another hub, forget this hub.
 - **Buttons:** PLUS next slot, BOOT bypass, PWR back (hold: power off on
   battery).
 
 Its console (115200), for tests: `h` find hubs, `p` and six digits pair
 with the first one found, `f` forget the hub, `n` next slot, `b` bypass,
-`v` volume up, `m` show the state, `1`-`8` open a screen, `+` `-` press the
+`v` volume up, `m` show the state, `1`-`9` open a screen (`9` brightness), `+` `-` press the
 open editor's buttons, `?` log its value, `s` screenshot (for
 `tools/screenshot.py`), `r` reboot.
 

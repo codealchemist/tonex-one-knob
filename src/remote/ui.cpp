@@ -7,11 +7,13 @@
 //   Block     one block's parameters
 //   Param     one parameter: slider and -/+ one step, a switch, or a list
 //   Volume    master volume, full screen
-//   Settings  the hub's pairing window, another hub, forget the hub
+//   Settings  brightness, the hub's pairing window, another hub, forget it
+//   Brightness  the screen's, full screen (saved)
 // Buttons: PLUS next slot, BOOT bypass, PWR back (hold: power off).
 #include "remote/ui.h"
 
 #include <Arduino.h>
+#include <Preferences.h>
 #include <lvgl.h>
 
 #include <cmath>
@@ -32,7 +34,7 @@ using remote::model;
 constexpr int W = board::kScreenW, H = board::kScreenH;
 constexpr int kHeaderH = 42;
 
-enum class Scr : uint8_t { Connect, Keypad, Main, Picker, Preset, Block, Param, Volume, Settings };
+enum class Scr : uint8_t { Connect, Keypad, Main, Picker, Preset, Block, Param, Volume, Settings, Brightness };
 Scr gScr = Scr::Connect;
 bool gDirty = true;  // rebuild the screen
 int gPickSlot = 0;   // Picker: the slot to load into
@@ -46,8 +48,44 @@ Scr parentOf(Scr s) {
   switch (s) {
     case Scr::Block: return Scr::Preset;
     case Scr::Param: return Scr::Block;
+    case Scr::Brightness: return Scr::Settings;
     default: return Scr::Main;
   }
+}
+
+// ---- brightness (its own namespace: forgetting the hub clears "remote") ----
+
+remote::Def brightnessDef() {
+  remote::Def d;
+  d.name = "Brightness";
+  d.unit = "%";
+  d.min = 10;  // never black: the screen is the only way to set it back
+  d.max = 100;
+  d.step = 5;
+  d.decimals = 0;
+  return d;
+}
+const remote::Def kBrightness = brightnessDef();
+float gBrightness = 80;
+uint32_t gBrightnessSeq = 0;  // bumped on a change: the editor redraws
+
+void loadBrightness() {
+  Preferences p;
+  p.begin("remoteui", true);
+  gBrightness = kBrightness.snap(p.getUChar("bright", 80));
+  p.end();
+}
+
+void setBrightness(float v) {
+  v = kBrightness.snap(v);
+  if (v == gBrightness) return;
+  gBrightness = v;
+  gBrightnessSeq++;
+  board::setBrightness(static_cast<uint8_t>(v));
+  Preferences p;
+  p.begin("remoteui", false);
+  p.putUChar("bright", static_cast<uint8_t>(v));
+  p.end();
 }
 
 // ---- helpers ----
@@ -378,7 +416,8 @@ void refreshMain() {
   lv_obj_set_style_bg_color(gMain.bypass, theme::c(theme::mix(bb, 0xFFFFFF, 48)), LV_STATE_PRESSED);
   lv_obj_set_style_text_color(gMain.bypassLbl, theme::c(textOn(bb)), 0);
   lv_obj_set_style_text_color(gMain.bypassIcon, theme::c(textOn(bb)), 0);
-  lv_label_set_text(gMain.bypassLbl, m.bypass ? "BYPASSED" : "Bypass");
+  // The same word both ways: the red fill says it is on ("BYPASSED" didn't fit).
+  lv_label_set_text(gMain.bypassLbl, "Bypass");
   lv_label_set_text(gMain.volLbl, m.volumeRange.format(m.volume).c_str());
 }
 
@@ -549,7 +588,8 @@ void refreshBlock() {
 // The same editor for both: a parameter of the live preset (gEdId >= 0) or
 // the master volume (gEdId < 0). Range: big value, slider, -/+ one step.
 
-int gEdId = -1;
+int gEdId = -1;  // a parameter; -1 master volume, -2 screen brightness
+constexpr int kEdVolume = -1, kEdBrightness = -2;
 struct EditorUi {
   lv_obj_t* value;
   lv_obj_t* slider;
@@ -562,17 +602,23 @@ uint32_t gSliderSent = 0;
 
 const remote::Def* edDef() {
   const auto& m = model();
+  if (gEdId == kEdBrightness) return &kBrightness;
   if (gEdId < 0) return &m.volumeRange;
   return gEdId < static_cast<int>(m.defs.size()) ? &m.defs[gEdId] : nullptr;
 }
 
 float edValue() {
   const auto& m = model();
+  if (gEdId == kEdBrightness) return gBrightness;
   if (gEdId < 0) return m.volume;
   return gEdId < static_cast<int>(m.values.size()) ? m.values[gEdId] : 0;
 }
 
-void edSet(float v) { gEdId < 0 ? remote::setVolume(v) : remote::setParam(gEdId, v); }
+void edSet(float v) {
+  if (gEdId == kEdBrightness) setBrightness(v);
+  else if (gEdId == kEdVolume) remote::setVolume(v);
+  else remote::setParam(gEdId, v);
+}
 
 void edStep(lv_event_t* e) {
   const remote::Def* d = edDef();
@@ -599,14 +645,15 @@ void onSlider(lv_event_t* e) {
   }
 }
 
-void buildEditor(lv_obj_t* scr, bool volume) {
+void buildEditor(lv_obj_t* scr) {
   gEd = EditorUi();
   const remote::Def* d = edDef();
+  const bool volume = gEdId == kEdVolume, bright = gEdId == kEdBrightness, local = volume || bright;
   std::string title = volume ? "Master volume" : d ? d->name : "Parameter";
   const auto& m = model();
-  if (!volume && gBlock < static_cast<int>(m.blocks.size())) title = m.blocks[gBlock].name + ": " + title;
+  if (!local && gBlock < static_cast<int>(m.blocks.size())) title = m.blocks[gBlock].name + ": " + title;
   header(scr, title.c_str());
-  if (!d || (!volume && !paramsReady())) {
+  if (!d || (!local && !paramsReady())) {
     lv_obj_t* l = text(scr, FONT_M, theme::kMuted, "Reading the preset...");
     lv_obj_align(l, LV_ALIGN_CENTER, 0, 0);
     return;
@@ -638,9 +685,9 @@ void buildEditor(lv_obj_t* scr, bool volume) {
     lv_obj_center(gEd.toggleLbl);
     return;
   }
-  // Range: value (with the volume icon), slider, -/+ one step.
-  if (volume) {
-    lv_obj_t* icon = text(scr, FONT_XXL, theme::kAccent, LV_SYMBOL_VOLUME_MAX);
+  // Range: value (with an icon for volume and brightness), slider, -/+ one step.
+  if (local) {
+    lv_obj_t* icon = text(scr, FONT_XXL, theme::kAccent, volume ? LV_SYMBOL_VOLUME_MAX : LV_SYMBOL_EYE_OPEN);
     lv_obj_set_pos(icon, 22, 52);
     gEd.value = fitText(scr, FONT_XXL, theme::kText, "", W - 110, false);
     lv_obj_set_style_text_align(gEd.value, LV_TEXT_ALIGN_CENTER, 0);
@@ -694,6 +741,7 @@ void refreshEditor() {
 // ---- Settings ----
 
 struct SettingsUi {
+  lv_obj_t* brightLbl;
   lv_obj_t* pairStatus;
   lv_obj_t* pairBtn;
   lv_obj_t* pairBtnLbl;
@@ -705,6 +753,7 @@ void buildSettings(lv_obj_t* scr) {
   header(scr, "Settings");
   const auto& m = model();
   lv_obj_t* col = column(scr, kHeaderH);
+  rowButton(col, "", theme::kSurface2, [](lv_event_t*) { go(Scr::Brightness); }, 0, &gSet.brightLbl);
   const std::string about = "Hub: " + hublink::hubName() + "\nHub firmware " + (m.fw.empty() ? "?" : m.fw) +
                             ", remote " + FW_VERSION;
   colText(col, FONT_S, theme::kMuted, about.c_str());
@@ -750,6 +799,7 @@ void refreshSettings() {
              m.pairLast.empty() ? "" : ", last: ", m.pairLast.c_str());
   }
   lv_label_set_text(gSet.pairStatus, b);
+  lv_label_set_text(gSet.brightLbl, (std::string(LV_SYMBOL_EYE_OPEN "  Brightness ") + kBrightness.format(gBrightness)).c_str());
   if (m.pairKnown && m.pairFixed) lv_obj_remove_flag(gSet.pairBtn, LV_OBJ_FLAG_HIDDEN);
   else lv_obj_add_flag(gSet.pairBtn, LV_OBJ_FLAG_HIDDEN);
   lv_label_set_text(gSet.pairBtnLbl, open ? "Stop pairing" : "Pair a new device");
@@ -775,8 +825,9 @@ void build() {
     case Scr::Picker: buildPicker(scr); break;
     case Scr::Preset: buildPreset(scr); break;
     case Scr::Block: buildBlock(scr); break;
-    case Scr::Param: gEdId = gParam; buildEditor(scr, false); break;
-    case Scr::Volume: gEdId = -1; buildEditor(scr, true); break;
+    case Scr::Param: gEdId = gParam; buildEditor(scr); break;
+    case Scr::Volume: gEdId = kEdVolume; buildEditor(scr); break;
+    case Scr::Brightness: gEdId = kEdBrightness; buildEditor(scr); break;
     case Scr::Settings: buildSettings(scr); break;
   }
   gDirty = false;
@@ -786,15 +837,18 @@ void refresh() {
   const auto& m = model();
   const uint32_t second = millis() / 1000;
   const bool tick = gScr == Scr::Settings && second != gSetSecond;  // the pairing countdown
-  if (m.version == gSeen && !tick) return;
+  static uint32_t brightSeen = ~0u;
+  if (m.version == gSeen && !tick && gBrightnessSeq == brightSeen) return;
   gSeen = m.version;
+  brightSeen = gBrightnessSeq;
   gSetSecond = second;
   switch (gScr) {
     case Scr::Main: refreshMain(); break;
     case Scr::Preset: refreshPreset(); break;
     case Scr::Block: refreshBlock(); break;
     case Scr::Param:
-    case Scr::Volume: refreshEditor(); break;
+    case Scr::Volume:
+    case Scr::Brightness: refreshEditor(); break;
     case Scr::Settings: refreshSettings(); break;
     default: break;
   }
@@ -803,14 +857,14 @@ void refresh() {
 }  // namespace
 
 void debugStep(int dir) {
-  if (gScr != Scr::Param && gScr != Scr::Volume) return;
+  if (gScr != Scr::Param && gScr != Scr::Volume && gScr != Scr::Brightness) return;
   const remote::Def* d = edDef();
   if (d) edSet(edValue() + dir * d->step);
 }
 
 void debugValue() {
   const remote::Def* d = edDef();
-  if ((gScr == Scr::Param || gScr == Scr::Volume) && d)
+  if ((gScr == Scr::Param || gScr == Scr::Volume || gScr == Scr::Brightness) && d)
     logf("UI", "%s = %s", gScr == Scr::Volume ? "volume" : d->name.c_str(), d->format(edValue()).c_str());
 }
 
@@ -831,6 +885,7 @@ void debugGo(int screen) {
     case 5: go(Scr::Volume); break;
     case 6: go(Scr::Settings); break;
     case 7: gPickSlot = m.current; go(Scr::Picker); break;
+    case 9: go(Scr::Brightness); break;
     case 8:  // a select: the amp model, or the first select there is
       gParam = -1;
       for (size_t i = 0; i < m.defs.size() && gParam < 0; i++)
@@ -846,7 +901,8 @@ void debugGo(int screen) {
 void init() {
   go(hublink::phase() == hublink::Phase::Online ? Scr::Main : Scr::Connect);
   build();
-  board::setBrightness(80);
+  loadBrightness();
+  board::setBrightness(static_cast<uint8_t>(gBrightness));
 }
 
 void loop() {

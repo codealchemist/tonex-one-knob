@@ -72,7 +72,16 @@ def capture(fd):
         raise SystemExit("no screenshot in console output")
     _, _, w, h = text[start].split()
     w, h = int(w), int(h)
-    rows = [base64.b64decode(l) for l in text[start + 1 : start + 1 + h]]
+    # Log lines from other tasks can land between the rows: keep only lines
+    # that are a whole row of base64.
+    row_len = 4 * ((w * 2 + 2) // 3)
+    b64 = set(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=")
+    rows = []
+    for l in text[start + 1 :]:
+        if l.startswith("SCREENSHOT END") or len(rows) == h:
+            break
+        if len(l) == row_len and set(l.encode()) <= b64:
+            rows.append(base64.b64decode(l))
     if len(rows) != h or any(len(r) < w * 2 for r in rows):
         raise SystemExit("truncated screenshot")
     return w, h, rows

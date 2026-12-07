@@ -119,10 +119,31 @@ bool encrypted() {
          d.sec_state.authenticated;
 }
 
+// Whether the hub is advertising now (a 2 s scan). The library's connect
+// waits 30 s whatever timeout it is given, and an attempt started while the
+// hub still holds our previous link (the remote rebooted) hangs that long:
+// connecting only to a hub just seen makes a reconnect take seconds.
+bool hubInSight(const std::string& addr) {
+  BLEScan* s = BLEDevice::getScan();
+  s->setActiveScan(false);
+  s->setInterval(60);
+  s->setWindow(59);
+  BLEScanResults* r = s->start(2, false);
+  bool seen = false;
+  for (int i = 0; r && i < r->getCount() && !seen; i++)
+    seen = std::string(r->getDevice(i).getAddress().toString().c_str()) == addr;
+  s->clearResults();
+  return seen;
+}
+
 // Connect, secure (a new pairing with `code` when `pairing`), find the
 // service, subscribe. False with the reason in `why`.
 bool open(const std::string& addr, uint8_t type, bool pairing, uint32_t code, std::string& why) {
   gDropped = false;
+  if (!hubInSight(addr)) {
+    why = "Hub not found: is it powered and close by?";
+    return false;
+  }
   if (!gClient->connect(BLEAddress(String(addr.c_str())), type, 6000)) {
     why = "Hub not found: is it powered and close by?";
     return false;
@@ -256,7 +277,7 @@ void task(void*) {
         send("{\"cmd\":\"hello\"}");
       } else {
         setPhase(Phase::Connecting, why);
-        retryAt = millis() + 3000;
+        retryAt = millis() + 1000;  // each try scans 2 s first
       }
     }
     delay(50);

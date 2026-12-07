@@ -26,7 +26,7 @@ void loop() {
   ui::loop();
   // Console (tests): 'r' reboots, 'h' looks for hubs, 'f' forgets the hub,
   // 'n' next slot, 'b' bypass, 'v' volume up, 'm' shows the model, 's'
-  // screenshot, '1'..'8' open a screen (ui::debugGo), '+' '-' the editor's
+  // screenshot, '1'..'9' open a screen (ui::debugGo), '+' '-' the editor's
   // buttons, '?' its value;
   // 'p' and 6 digits pairs with the first hub found (as the keypad does).
   static std::string code;
@@ -49,7 +49,7 @@ void loop() {
     if (ch == 'f') hublink::forgetHub();
     if (ch == 'h') hublink::scan();
     if (ch == 's') board::screenshot();
-    if (ch >= '1' && ch <= '8') ui::debugGo(ch - '0');
+    if (ch >= '1' && ch <= '9') ui::debugGo(ch - '0');
     if (ch == '+' || ch == '-') ui::debugStep(ch == '+' ? 1 : -1);
     if (ch == '?') ui::debugValue();
     if (ch == 'n') remote::activateSlot((remote::model().current + 1) % 3);
