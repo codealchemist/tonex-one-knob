@@ -18,6 +18,15 @@ void tick();  // LVGL timers and refresh; call often from loop()
 void setBrightness(uint8_t percent);
 Button pollButtons();
 void powerOff();
+
+struct Battery {
+  bool present;   // false: no battery (reads near 0 V), on USB power
+  bool charging;  // the charger says so (only on USB)
+  int mv;         // smoothed battery voltage
+  int percent;    // 0-100, from a Li-ion discharge curve
+};
+// Sampled about once a second (call often, from loop); cheap to call.
+Battery battery();
 void screenshot();  // to the console, for tools/screenshot.py  // on battery: cuts the power latch
 
 }  // namespace board

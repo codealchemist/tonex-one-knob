@@ -27,7 +27,7 @@ void loop() {
   // Console (tests): 'r' reboots, 'h' looks for hubs, 'f' forgets the hub,
   // 'n' next slot, 'b' bypass, 'v' volume up, 'm' shows the model, 's'
   // screenshot, '1'..'9' open a screen (ui::debugGo), '+' '-' the editor's
-  // buttons, '?' its value;
+  // buttons, '?' its value, 'c' the battery;
   // 'p' and 6 digits pairs with the first hub found (as the keypad does).
   static std::string code;
   static bool readingCode = false;
@@ -52,6 +52,11 @@ void loop() {
     if (ch >= '1' && ch <= '9') ui::debugGo(ch - '0');
     if (ch == '+' || ch == '-') ui::debugStep(ch == '+' ? 1 : -1);
     if (ch == '?') ui::debugValue();
+    if (ch == 'c') {
+      const board::Battery b = board::battery();
+      logf("battery", "%s, %d mV, %d %%, %s", b.present ? "present" : "none", b.mv, b.percent,
+           b.charging ? "charging" : "not charging");
+    }
     if (ch == 'n') remote::activateSlot((remote::model().current + 1) % 3);
     if (ch == 'b') remote::setBypass(!remote::model().bypass);
     if (ch == 'v') remote::setVolume(remote::model().volume + 0.5f);

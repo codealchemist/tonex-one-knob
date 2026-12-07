@@ -16,6 +16,7 @@
 #include <Preferences.h>
 #include <lvgl.h>
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -322,7 +323,24 @@ struct MainUi {
   lv_obj_t* bypassIcon;
   lv_obj_t* bypassLbl;
   lv_obj_t* volLbl;
+  lv_obj_t* bat;
 } gMain;
+
+// The battery as an icon, with its charge, and the colour to show it in.
+std::string batteryText(const board::Battery& b, uint32_t& color) {
+  color = theme::kMuted;
+  if (!b.present) return LV_SYMBOL_USB;  // no battery: on USB power
+  const char* sym = b.percent > 85   ? LV_SYMBOL_BATTERY_FULL
+                    : b.percent > 60 ? LV_SYMBOL_BATTERY_3
+                    : b.percent > 35 ? LV_SYMBOL_BATTERY_2
+                    : b.percent > 12 ? LV_SYMBOL_BATTERY_1
+                                     : LV_SYMBOL_BATTERY_EMPTY;
+  if (b.charging) color = theme::kGood;
+  else if (b.percent <= 15) color = theme::kBad;
+  char t[32];
+  snprintf(t, sizeof t, "%s%s %d%%", b.charging ? LV_SYMBOL_CHARGE " " : "", sym, b.percent);
+  return t;
+}
 uint32_t gSeen = ~0u;  // model version the open screen shows
 
 void onSlot(lv_event_t* e) {
@@ -355,7 +373,9 @@ void buildMain(lv_obj_t* scr) {
   lv_obj_set_pos(gMain.dot, 8, 10);
   gMain.hub = fitText(scr, FONT_S, theme::kMuted, "", W - 80, false);
   lv_obj_set_pos(gMain.hub, 24, 5);
-  button(scr, W - 52, 0, 52, 30, LV_SYMBOL_SETTINGS, theme::kBg, [](lv_event_t*) { go(Scr::Settings); });
+  button(scr, W - 44, 0, 44, 30, LV_SYMBOL_SETTINGS, theme::kBg, [](lv_event_t*) { go(Scr::Settings); });
+  gMain.bat = text(scr, FONT_S, theme::kMuted, "");
+  lv_obj_align(gMain.bat, LV_ALIGN_TOP_RIGHT, -44, 6);
 
   for (int s = 0; s < 3; s++) {
     lv_obj_t* b = button(scr, 4 + s * 79, 32, 74, 84, "", theme::kSurface, onSlot, s);
@@ -386,6 +406,12 @@ void refreshMain() {
   const auto& m = model();
   const bool online = hublink::phase() == hublink::Phase::Online;
   fill(gMain.dot, online && m.ready ? theme::kGood : theme::kWarn);
+  uint32_t batCol;
+  lv_label_set_text(gMain.bat, batteryText(board::battery(), batCol).c_str());
+  lv_obj_set_style_text_color(gMain.bat, theme::c(batCol), 0);
+  // The hub's name takes what the battery leaves (shortened with dots).
+  lv_obj_update_layout(gMain.bat);
+  lv_obj_set_width(gMain.hub, std::max(40, static_cast<int>(lv_obj_get_x(gMain.bat)) - 24 - 6));
   lv_label_set_text(gMain.hub, (hublink::hubName() + (m.sim ? " (simulator)" : "")).c_str());
   for (int s = 0; s < 3; s++) {
     const uint32_t col = m.haveSlots ? m.slotColor(s) : theme::kSlotColor[s];
@@ -742,6 +768,7 @@ void refreshEditor() {
 
 struct SettingsUi {
   lv_obj_t* brightLbl;
+  lv_obj_t* bat;
   lv_obj_t* pairStatus;
   lv_obj_t* pairBtn;
   lv_obj_t* pairBtnLbl;
@@ -754,6 +781,7 @@ void buildSettings(lv_obj_t* scr) {
   const auto& m = model();
   lv_obj_t* col = column(scr, kHeaderH);
   rowButton(col, "", theme::kSurface2, [](lv_event_t*) { go(Scr::Brightness); }, 0, &gSet.brightLbl);
+  gSet.bat = colText(col, FONT_S, theme::kText, "");
   const std::string about = "Hub: " + hublink::hubName() + "\nHub firmware " + (m.fw.empty() ? "?" : m.fw) +
                             ", remote " + FW_VERSION;
   colText(col, FONT_S, theme::kMuted, about.c_str());
@@ -780,6 +808,15 @@ void buildSettings(lv_obj_t* scr) {
 
 void refreshSettings() {
   const auto& m = model();
+  {
+    const board::Battery bat = board::battery();
+    char t[64];
+    if (!bat.present) snprintf(t, sizeof t, "No battery: on USB power");
+    else
+      snprintf(t, sizeof t, "Battery %d %%, %.2f V%s", bat.percent, bat.mv / 1000.0,
+               bat.charging ? ", charging" : "");
+    lv_label_set_text(gSet.bat, t);
+  }
   const bool open = m.pairMode == "auto" || m.pairMode == "request";
   char b[160];
   if (!m.pairKnown) {
@@ -838,7 +875,13 @@ void refresh() {
   const uint32_t second = millis() / 1000;
   const bool tick = gScr == Scr::Settings && second != gSetSecond;  // the pairing countdown
   static uint32_t brightSeen = ~0u;
-  if (m.version == gSeen && !tick && gBrightnessSeq == brightSeen) return;
+  // The battery redraws when what it shows changes (not every millivolt).
+  const board::Battery bat = board::battery();
+  const uint32_t batKey = (bat.present << 9) | (bat.charging << 8) | bat.percent;
+  static uint32_t batSeen = ~0u;
+  const bool batChanged = batKey != batSeen && (gScr == Scr::Main || gScr == Scr::Settings);
+  if (m.version == gSeen && !tick && gBrightnessSeq == brightSeen && !batChanged) return;
+  batSeen = batKey;
   gSeen = m.version;
   brightSeen = gBrightnessSeq;
   gSetSecond = second;

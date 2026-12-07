@@ -287,6 +287,8 @@ can be connected at once; both see every change.
 First start: *Find hubs*, tap the hub, enter its code. After that it
 reconnects by itself.
 
+- **Battery:** top right of the main screen: charge and a bolt while
+  charging (red at 15 % and below); Settings shows the voltage.
 - **Main screen:** slots A/B/C in the preset colours (tap one to switch;
   tap the live one again to edit the preset), the live preset's name, and
   three large buttons: **Bypass**, **Presets** (load one into the live
@@ -304,7 +306,7 @@ reconnects by itself.
 Its console (115200), for tests: `h` find hubs, `p` and six digits pair
 with the first one found, `f` forget the hub, `n` next slot, `b` bypass,
 `v` volume up, `m` show the state, `1`-`9` open a screen (`9` brightness), `+` `-` press the
-open editor's buttons, `?` log its value, `s` screenshot (for
+open editor's buttons, `?` log its value, `c` the battery, `s` screenshot (for
 `tools/screenshot.py`), `r` reboot.
 
 Protocol unit tests run on the computer, no board needed:

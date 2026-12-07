@@ -21,6 +21,8 @@ constexpr int PIN_LCD_SCLK = 38, PIN_LCD_MOSI = 39, PIN_LCD_CS = 21, PIN_LCD_DC 
 constexpr int PIN_LCD_BL = 46;
 constexpr int PIN_TP_RST = 47, PIN_TP_INT = 48;
 constexpr int PIN_I2C_SDA = 42, PIN_I2C_SCL = 41;
+constexpr int PIN_BAT_ADC = 1;   // battery through a 1/3 divider
+constexpr int PIN_CHARGING = 3;  // LOW while charging
 constexpr uint8_t kTouchAddr = 0x15;  // CST816S
 
 constexpr uint32_t kSpiHz = 80 * 1000 * 1000;
@@ -230,6 +232,53 @@ void screenshot() {
   }
   logBulk("SCREENSHOT END\n");
   lv_draw_buf_destroy(snap);
+}
+
+namespace {
+
+// Li-ion resting voltage to charge left; linear in between.
+int percentOf(int mv) {
+  static const int kCurve[][2] = {{4150, 100}, {4100, 92}, {4000, 80}, {3900, 66}, {3800, 50}, {3750, 40},
+                                  {3700, 30}, {3650, 18}, {3600, 10}, {3500, 5},   {3300, 0}};
+  if (mv >= kCurve[0][0]) return 100;
+  for (size_t i = 1; i < sizeof kCurve / sizeof kCurve[0]; i++)
+    if (mv >= kCurve[i][0])
+      return kCurve[i][1] + (mv - kCurve[i][0]) * (kCurve[i - 1][1] - kCurve[i][1]) / (kCurve[i - 1][0] - kCurve[i][0]);
+  return 0;
+}
+
+int readMv() {
+  uint32_t sum = 0;
+  for (int i = 0; i < 8; i++) sum += analogReadMilliVolts(PIN_BAT_ADC);
+  return static_cast<int>(sum / 8 * 3);  // 1/3 divider
+}
+
+}  // namespace
+
+Battery battery() {
+  static bool started = false;
+  static uint32_t last = 0;
+  static float avg = 0;
+  static Battery b{};
+  if (!started) {
+    started = true;
+    pinMode(PIN_CHARGING, INPUT_PULLUP);
+    analogSetPinAttenuation(PIN_BAT_ADC, ADC_11db);
+    avg = readMv();
+    last = millis();
+  } else if (millis() - last >= 1000) {
+    last = millis();
+    avg += (readMv() - avg) * 0.2f;  // smooths the load's ripple
+  } else {
+    return b;
+  }
+  b.mv = static_cast<int>(avg + 0.5f);
+  b.present = b.mv > 2500;
+  b.charging = digitalRead(PIN_CHARGING) == LOW;
+  // The shown charge only moves by 2 points or more: no flicker between two.
+  const int p = b.present ? percentOf(b.mv) : 0;
+  if (abs(p - b.percent) >= 2 || p == 0 || p == 100) b.percent = p;
+  return b;
 }
 
 void powerOff() {
