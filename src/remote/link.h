@@ -35,6 +35,9 @@ void stop();  // disconnects cleanly (before deep sleep); no reconnecting
 Phase phase();
 // What's going on, or why the last attempt failed, for the screen.
 std::string status();
+// While reconnecting: why the last try failed ("" when none yet). Stays put
+// through the retries, beside status(), so the screen doesn't flip between them.
+std::string problem();
 std::string hubName();  // the paired hub's name ("" with none)
 
 void scan();  // ~5 s; results in found()

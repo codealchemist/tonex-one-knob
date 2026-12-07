@@ -398,7 +398,12 @@ void buildConnect(lv_obj_t* scr) {
   if (st.empty())
     st = ph == hublink::Phase::NoHub ? "The hub is the knob wired to the ToneX One. Its pairing must be open."
                                      : "Connecting...";
+  const std::string why = hublink::problem();
+  // The title already names the hub.
+  if (ph == hublink::Phase::Connecting && st.rfind("Connecting to ", 0) == 0)
+    st = why.empty() ? "Connecting..." : "Still trying, every few seconds...";
   colText(col, FONT_S, theme::kMuted, st.c_str());
+  if (ph == hublink::Phase::Connecting && !why.empty()) colText(col, FONT_S, theme::kWarn, why.c_str());
 
   const bool busy = ph == hublink::Phase::Scanning || ph == hublink::Phase::Pairing;
   if (busy) return;

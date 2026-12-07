@@ -36,6 +36,7 @@ struct Lock {
 // Under gLock:
 Phase gPhase = Phase::NoHub;
 std::string gStatus;
+std::string gProblem;  // why the last reconnect try failed; kept while retrying
 std::vector<Found> gFound;
 std::string gHubAddr, gHubName;
 uint8_t gHubType = 0;
@@ -57,11 +58,23 @@ BLERemoteCharacteristic* gRxChr = nullptr;
 void setPhase(Phase p, const std::string& status) {
   {
     Lock l;
+    if (gPhase == p && gStatus == status) return;  // a retry: nothing new to show
     gPhase = p;
     gStatus = status;
+    if (p != Phase::Connecting) gProblem.clear();
   }
   gVersion++;
   if (!status.empty()) logf(TAG, "%s", status.c_str());
+}
+
+void setProblem(const std::string& why) {
+  {
+    Lock l;
+    if (gProblem == why) return;  // the same failure again: no redraw, no log
+    gProblem = why;
+  }
+  gVersion++;
+  logf(TAG, "%s", why.c_str());
 }
 
 Preferences gPrefs;
@@ -299,7 +312,7 @@ void task(void*) {
         setPhase(Phase::Online, "");
         send("{\"cmd\":\"hello\"}");
       } else {
-        setPhase(Phase::Connecting, why);
+        setProblem(why);
         retryAt = millis() + 1000;  // each try scans 2 s first
       }
     }
@@ -350,6 +363,11 @@ Phase phase() {
 std::string status() {
   Lock l;
   return gStatus;
+}
+
+std::string problem() {
+  Lock l;
+  return gProblem;
 }
 
 std::string hubName() {
