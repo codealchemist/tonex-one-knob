@@ -13,9 +13,32 @@ namespace remote {
 
 constexpr int kPresets = 20;
 
-struct Range {
+enum class Kind : uint8_t { Range, Switch, Select };  // as tonex::Kind
+
+// A parameter's definition, from the hub's control list (meta).
+struct Def {
+  std::string name, unit;
   float min = 0, max = 10, step = 0.1f;
+  Kind kind = Kind::Range;
   int decimals = 1;
+  std::vector<std::string> options;  // Switch: {off, on}; Select: one per value
+
+  float snap(float v) const;                     // to a step, within range
+  std::string format(float v) const;             // "-64 dB", "Spring 2", "On"
+  int steps() const { return step > 0 ? static_cast<int>((max - min) / step + 0.5f) : 1; }
+};
+using Range = Def;
+
+struct BlockDef {
+  std::string name, tag;
+  uint32_t color = 0;
+  int en = -1, model = -1;  // parameter ids, -1 for none
+};
+
+struct BlockState {
+  bool on = false;
+  std::string sum;     // "Gain 6.7 Vol 2.1"
+  std::vector<int> p;  // the parameters shown for the current values
 };
 
 struct Bond {
@@ -38,7 +61,14 @@ struct Model {
   int current = 0;
   float volume = 0;  // G_MASTER_VOLUME
   bool bypass = false;
-  Range volumeRange;
+  Def volumeRange;
+  // The control list (meta) and the live preset's values (state)
+  std::vector<Def> defs;
+  std::vector<BlockDef> blocks;
+  bool haveParams = false;
+  int paramsPreset = -1;
+  std::vector<float> values;
+  std::vector<BlockState> blockStates;
   // Pairing on the hub (state.pair)
   bool pairKnown = false, pairFixed = false;
   std::string pairMode, pairLast;  // "closed" | "auto" | "request" | "screen"
@@ -60,6 +90,7 @@ void reset();                         // the link dropped
 void activateSlot(int slot);
 void loadPreset(int slot, int preset);
 void setVolume(float v);
+void setParam(int id, float v);  // of the live preset
 void setBypass(bool on);
 void pairOpen();
 void pairStop();

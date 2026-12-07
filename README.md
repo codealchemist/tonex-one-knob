@@ -285,12 +285,27 @@ can be connected at once; both see every change.
 ### The remote
 
 First start: *Find hubs*, tap the hub, enter its code. After that it
-reconnects by itself. Main screen: slots A/B/C (tap one to switch, tap the
-live one to load a preset into it), the live preset, master volume, bypass,
-and the preset list. Buttons: PLUS next slot, BOOT bypass, PWR back to the
-main screen (hold: power off on battery). Its console (115200): `s` find
-hubs, `p` and six digits pair with the first one found, `f` forget the hub,
-`n` next slot, `b` bypass, `v` volume up, `m` show the state, `r` reboot.
+reconnects by itself.
+
+- **Main screen:** slots A/B/C in the preset colours (tap one to switch;
+  tap the live one again to edit the preset), the live preset's name, and
+  three large buttons: **Bypass**, **Presets** (load one into the live
+  slot) and **Volume** (shows the master volume).
+- **Editing:** the preset's signal chain, each block with its summary and
+  on/off; a block lists its parameters (a switch flips with a tap); a
+  parameter opens full screen: value, slider, and -/+ one step, or the
+  list of choices.
+- **Volume:** full screen, with a slider and -/+ one step (0.1).
+- **Settings:** the hub's pairing (Pair a new device / Stop pairing),
+  pair another hub, forget this hub.
+- **Buttons:** PLUS next slot, BOOT bypass, PWR back (hold: power off on
+  battery).
+
+Its console (115200), for tests: `h` find hubs, `p` and six digits pair
+with the first one found, `f` forget the hub, `n` next slot, `b` bypass,
+`v` volume up, `m` show the state, `1`-`8` open a screen, `+` `-` press the
+open editor's buttons, `?` log its value, `s` screenshot (for
+`tools/screenshot.py`), `r` reboot.
 
 Protocol unit tests run on the computer, no board needed:
 

@@ -1,16 +1,22 @@
 // The remote's screens (240x240, touch):
 //   Connect   pick a hub to pair with, or wait for the paired one
 //   Keypad    the hub's 6-digit pairing code
-//   Main      slots A/B/C, the live preset, master volume, bypass
+//   Main      slots A/B/C, the live preset; Bypass, Presets, Volume below
 //   Picker    load one of the 20 presets into a slot
+//   Preset    the live preset's signal chain (second tap on the live slot)
+//   Block     one block's parameters
+//   Param     one parameter: slider and -/+ one step, a switch, or a list
+//   Volume    master volume, full screen
 //   Settings  the hub's pairing window, another hub, forget the hub
-// Buttons: PLUS next slot, BOOT bypass, PWR back to Main (hold: power off).
+// Buttons: PLUS next slot, BOOT bypass, PWR back (hold: power off).
 #include "remote/ui.h"
 
 #include <Arduino.h>
 #include <lvgl.h>
 
+#include <cmath>
 #include <string>
+#include <vector>
 
 #include "log.h"
 #include "remote/board.h"
@@ -24,14 +30,25 @@ namespace {
 
 using remote::model;
 constexpr int W = board::kScreenW, H = board::kScreenH;
+constexpr int kHeaderH = 42;
 
-enum class Scr : uint8_t { Connect, Keypad, Main, Picker, Settings };
+enum class Scr : uint8_t { Connect, Keypad, Main, Picker, Preset, Block, Param, Volume, Settings };
 Scr gScr = Scr::Connect;
-bool gDirty = true;      // rebuild the screen
-int gPickSlot = 0;       // Picker: the slot to load into
-size_t gKeyHub = 0;      // Keypad: found()[i]
-std::string gCode;       // Keypad: digits so far
+bool gDirty = true;  // rebuild the screen
+int gPickSlot = 0;   // Picker: the slot to load into
+int gBlock = 0;      // Block: which one
+int gParam = 0;      // Param: which one
+size_t gKeyHub = 0;  // Keypad: found()[i]
+std::string gCode;   // Keypad: digits so far
 bool gForgetArmed = false;
+
+Scr parentOf(Scr s) {
+  switch (s) {
+    case Scr::Block: return Scr::Preset;
+    case Scr::Param: return Scr::Block;
+    default: return Scr::Main;
+  }
+}
 
 // ---- helpers ----
 
@@ -55,27 +72,85 @@ lv_obj_t* text(lv_obj_t* parent, const lv_font_t* font, uint32_t color, const ch
   return l;
 }
 
+// A label that stays inside `w` pixels: wrapped, or cut with "..."
+lv_obj_t* fitText(lv_obj_t* parent, const lv_font_t* font, uint32_t color, const char* s, int w, bool wrap) {
+  lv_obj_t* l = text(parent, font, color, s);
+  lv_obj_set_width(l, w);
+  lv_label_set_long_mode(l, wrap ? LV_LABEL_LONG_WRAP : LV_LABEL_LONG_DOT);
+  // "..." needs a fixed height: else the label just wraps onto more lines.
+  if (!wrap) lv_obj_set_height(l, lv_font_get_line_height(font));
+  return l;
+}
+
 void fill(lv_obj_t* o, uint32_t color) {
   lv_obj_set_style_bg_color(o, theme::c(color), 0);
   lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
 }
 
-// A tappable rounded button; `cb` gets `arg` back as the event's user data.
+void pressable(lv_obj_t* o, uint32_t bg, lv_event_cb_t cb, intptr_t arg) {
+  fill(o, bg);
+  lv_obj_set_style_bg_color(o, theme::c(theme::mix(bg, 0xFFFFFF, 48)), LV_STATE_PRESSED);
+  lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(o, cb, LV_EVENT_CLICKED, reinterpret_cast<void*>(arg));
+}
+
+uint32_t textOn(uint32_t bg) { return theme::onColor(bg) == 0 ? 0x000000 : theme::kText; }
+
+// A tappable rounded button at a fixed place; `cb` gets `arg` back.
 lv_obj_t* button(lv_obj_t* parent, int x, int y, int w, int h, const char* label, uint32_t bg, lv_event_cb_t cb,
                  intptr_t arg = 0, const lv_font_t* font = FONT_M) {
   lv_obj_t* b = box(parent);
   lv_obj_set_pos(b, x, y);
   lv_obj_set_size(b, w, h);
   lv_obj_set_style_radius(b, 10, 0);
-  fill(b, bg);
-  lv_obj_set_style_bg_color(b, theme::c(theme::mix(bg, 0xFFFFFF, 48)), LV_STATE_PRESSED);
-  lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, reinterpret_cast<void*>(arg));
+  pressable(b, bg, cb, arg);
   if (label && *label) {
-    lv_obj_t* l = text(b, font, theme::onColor(bg) == 0 ? 0x000000 : theme::kText, label);
+    lv_obj_t* l = fitText(b, font, textOn(bg), label, w - 12, false);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_center(l);
   }
   return b;
+}
+
+// A full-width button in a column: as tall as its (wrapped) label needs.
+lv_obj_t* rowButton(lv_obj_t* col, const char* label, uint32_t bg, lv_event_cb_t cb, intptr_t arg = 0,
+                    lv_obj_t** lblOut = nullptr) {
+  lv_obj_t* b = box(col);
+  lv_obj_set_size(b, LV_PCT(100), LV_SIZE_CONTENT);
+  lv_obj_set_style_min_height(b, 44, 0);
+  lv_obj_set_style_radius(b, 10, 0);
+  lv_obj_set_style_pad_ver(b, 10, 0);
+  lv_obj_set_style_pad_hor(b, 10, 0);
+  pressable(b, bg, cb, arg);
+  lv_obj_t* l = text(b, FONT_M, textOn(bg), label);
+  lv_obj_set_width(l, LV_PCT(100));
+  lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+  lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_center(l);
+  if (lblOut) *lblOut = l;
+  return b;
+}
+
+// A scrolling column from `y` to the bottom: its children never overlap.
+lv_obj_t* column(lv_obj_t* scr, int y, int gap = 8) {
+  lv_obj_t* c = lv_obj_create(scr);
+  lv_obj_remove_style_all(c);
+  lv_obj_set_pos(c, 0, y);
+  lv_obj_set_size(c, W, H - y);
+  lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_row(c, gap, 0);
+  lv_obj_set_style_pad_hor(c, 6, 0);
+  lv_obj_set_style_pad_bottom(c, 10, 0);
+  lv_obj_set_scroll_dir(c, LV_DIR_VER);
+  lv_obj_set_scrollbar_mode(c, LV_SCROLLBAR_MODE_ACTIVE);
+  return c;
+}
+
+lv_obj_t* colText(lv_obj_t* col, const lv_font_t* font, uint32_t color, const char* s) {
+  lv_obj_t* l = text(col, font, color, s);
+  lv_obj_set_width(l, LV_PCT(100));
+  lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+  return l;
 }
 
 intptr_t arg(lv_event_t* e) { return reinterpret_cast<intptr_t>(lv_event_get_user_data(e)); }
@@ -96,18 +171,15 @@ void toast(const std::string& msg, uint32_t color = theme::kBad) {
   lv_obj_set_style_radius(gToast, 10, 0);
   lv_obj_set_style_pad_all(gToast, 8, 0);
   fill(gToast, paint(color));
-  lv_obj_t* l = text(gToast, FONT_S, theme::onColor(paint(color)), msg.c_str());
-  lv_obj_set_width(l, W - 32);
-  lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+  fitText(gToast, FONT_S, theme::onColor(paint(color)), msg.c_str(), W - 32, true);
   gToastUntil = millis() + 3500;
 }
 
+// Back arrow (to the parent screen) and a title cut to fit.
 lv_obj_t* header(lv_obj_t* scr, const char* title) {
-  button(scr, 0, 0, 52, 40, LV_SYMBOL_LEFT, theme::kBg, [](lv_event_t*) { go(Scr::Main); });
-  lv_obj_t* t = text(scr, FONT_M, theme::kText, title);
-  lv_obj_set_width(t, W - 60);
-  lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
-  lv_obj_set_pos(t, 54, 10);
+  button(scr, 0, 0, 48, 40, LV_SYMBOL_LEFT, theme::kBg, [](lv_event_t*) { go(parentOf(gScr)); });
+  lv_obj_t* t = fitText(scr, FONT_M, theme::kText, title, W - 56, false);
+  lv_obj_set_pos(t, 50, 10);
   return t;
 }
 
@@ -119,37 +191,31 @@ void buildConnect(lv_obj_t* scr) {
   const char* title = ph == hublink::Phase::Scanning     ? "Looking for hubs"
                       : ph == hublink::Phase::Pairing    ? "Pairing"
                       : ph == hublink::Phase::Connecting ? hub.c_str()
-                                                      : "Pair with a hub";
-  lv_obj_t* t = text(scr, FONT_L, theme::kText, title);
-  lv_obj_set_width(t, W - 16);
+                                                         : "Pair with a hub";
+  lv_obj_t* col = column(scr, 6);
+  lv_obj_t* t = colText(col, FONT_L, theme::kText, title);
   lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
-  lv_obj_set_pos(t, 8, 8);
+  lv_obj_set_height(t, lv_font_get_line_height(FONT_L));
   std::string st = hublink::status();
   if (st.empty())
     st = ph == hublink::Phase::NoHub ? "The hub is the knob wired to the ToneX One. Its pairing must be open."
-                                  : "Connecting...";
-  lv_obj_t* s = text(scr, FONT_S, theme::kMuted, st.c_str());
-  lv_obj_set_width(s, W - 16);
-  lv_label_set_long_mode(s, LV_LABEL_LONG_WRAP);
-  lv_obj_set_pos(s, 8, 42);
+                                     : "Connecting...";
+  colText(col, FONT_S, theme::kMuted, st.c_str());
 
   const bool busy = ph == hublink::Phase::Scanning || ph == hublink::Phase::Pairing;
-  if (!busy) {
-    const auto found = hublink::found();
-    int y = 104;
-    for (size_t i = 0; i < found.size() && i < 2; i++) {
-      char b[48];
-      snprintf(b, sizeof b, "%s", found[i].name.empty() ? found[i].addr.c_str() : found[i].name.c_str());
-      button(scr, 8, y, W - 16, 42, b, theme::kSurface2, [](lv_event_t* e) {
-        gKeyHub = static_cast<size_t>(arg(e));
-        gCode.clear();
-        go(Scr::Keypad);
-      }, static_cast<intptr_t>(i));
-      y += 48;
-    }
-    button(scr, 8, H - 46, W - 16, 40, ph == hublink::Phase::Connecting ? "Pair another hub" : "Find hubs",
-           theme::kAccent, [](lv_event_t*) { hublink::scan(); });
+  if (busy) return;
+  const auto found = hublink::found();
+  for (size_t i = 0; i < found.size() && i < 4; i++) {
+    rowButton(col, found[i].name.empty() ? found[i].addr.c_str() : found[i].name.c_str(), theme::kSurface2,
+              [](lv_event_t* e) {
+                gKeyHub = static_cast<size_t>(arg(e));
+                gCode.clear();
+                go(Scr::Keypad);
+              },
+              static_cast<intptr_t>(i));
   }
+  rowButton(col, ph == hublink::Phase::Connecting ? "Pair another hub" : "Find hubs", theme::kAccent,
+            [](lv_event_t*) { hublink::scan(); });
 }
 
 // ---- Keypad ----
@@ -157,12 +223,9 @@ void buildConnect(lv_obj_t* scr) {
 lv_obj_t* gCodeLbl = nullptr;
 
 void showCode() {
-  char b[16];
-  for (int i = 0; i < 6; i++) b[i] = i < static_cast<int>(gCode.size()) ? gCode[i] : '_';
-  b[6] = 0;
   std::string spaced;
   for (int i = 0; i < 6; i++) {
-    spaced += b[i];
+    spaced += i < static_cast<int>(gCode.size()) ? gCode[i] : '_';
     if (i < 5) spaced += ' ';
   }
   lv_label_set_text(gCodeLbl, spaced.c_str());
@@ -190,10 +253,8 @@ void onKey(lv_event_t* e) {
 
 void buildKeypad(lv_obj_t* scr) {
   const auto found = hublink::found();
-  std::string hub = gKeyHub < found.size() ? found[gKeyHub].name : "the hub";
-  lv_obj_t* t = text(scr, FONT_S, theme::kMuted, ("Pairing code of " + hub).c_str());
-  lv_obj_set_width(t, W - 8);
-  lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+  const std::string hub = gKeyHub < found.size() ? found[gKeyHub].name : "the hub";
+  lv_obj_t* t = fitText(scr, FONT_S, theme::kMuted, ("Pairing code of " + hub).c_str(), W - 8, false);
   lv_obj_set_pos(t, 4, 2);
   gCodeLbl = text(scr, FONT_XL, theme::kText, "");
   lv_obj_align(gCodeLbl, LV_ALIGN_TOP_MID, 0, 22);
@@ -219,79 +280,72 @@ struct MainUi {
   lv_obj_t* slotNum[3];
   lv_obj_t* name;
   lv_obj_t* info;
-  lv_obj_t* vol;
   lv_obj_t* bypass;
+  lv_obj_t* bypassIcon;
   lv_obj_t* bypassLbl;
+  lv_obj_t* volLbl;
 } gMain;
-uint32_t gMainSeen = ~0u;
+uint32_t gSeen = ~0u;  // model version the open screen shows
 
 void onSlot(lv_event_t* e) {
   const int s = static_cast<int>(arg(e));
   const auto& m = model();
   if (!m.haveSlots) return;
-  if (m.current == s) {
-    gPickSlot = s;
-    go(Scr::Picker);
-  } else {
-    remote::activateSlot(s);
-  }
+  if (m.current == s) go(Scr::Preset);  // second tap: the preset's details
+  else remote::activateSlot(s);
+}
+
+// One of the three large buttons at the bottom: icon over a caption.
+lv_obj_t* bigButton(lv_obj_t* scr, int i, const char* icon, const char* caption, lv_event_cb_t cb,
+                    lv_obj_t** iconOut, lv_obj_t** lblOut) {
+  constexpr int bw = 74, gap = 4, y = 174, h = 62;
+  lv_obj_t* b = button(scr, 4 + i * (bw + gap), y, bw, h, "", theme::kSurface2, cb);
+  lv_obj_t* ic = text(b, FONT_L, theme::kText, icon);
+  lv_obj_align(ic, LV_ALIGN_TOP_MID, 0, 6);
+  lv_obj_t* l = fitText(b, FONT_S, theme::kText, caption, bw - 6, false);
+  lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_align(l, LV_ALIGN_BOTTOM_MID, 0, -6);
+  if (iconOut) *iconOut = ic;
+  if (lblOut) *lblOut = l;
+  return b;
 }
 
 void buildMain(lv_obj_t* scr) {
-  gMainSeen = ~0u;
   gMain.dot = box(scr);
   lv_obj_set_size(gMain.dot, 10, 10);
   lv_obj_set_style_radius(gMain.dot, 5, 0);
   lv_obj_set_pos(gMain.dot, 8, 10);
-  gMain.hub = text(scr, FONT_S, theme::kMuted, "");
-  lv_obj_set_width(gMain.hub, W - 80);
-  lv_label_set_long_mode(gMain.hub, LV_LABEL_LONG_DOT);
+  gMain.hub = fitText(scr, FONT_S, theme::kMuted, "", W - 80, false);
   lv_obj_set_pos(gMain.hub, 24, 5);
   button(scr, W - 52, 0, 52, 30, LV_SYMBOL_SETTINGS, theme::kBg, [](lv_event_t*) { go(Scr::Settings); });
 
   for (int s = 0; s < 3; s++) {
-    lv_obj_t* b = button(scr, 4 + s * 79, 32, 74, 70, "", theme::kSurface, onSlot, s);
+    lv_obj_t* b = button(scr, 4 + s * 79, 32, 74, 84, "", theme::kSurface, onSlot, s);
     lv_obj_set_style_border_width(b, 2, 0);
     gMain.slot[s] = b;
     const char letter[2] = {static_cast<char>('A' + s), 0};
     gMain.slotLetter[s] = text(b, FONT_XL, theme::kText, letter);
-    lv_obj_set_pos(gMain.slotLetter[s], 8, 4);
+    lv_obj_set_pos(gMain.slotLetter[s], 8, 6);
     gMain.slotNum[s] = text(b, FONT_M, theme::kText, "");
-    lv_obj_align(gMain.slotNum[s], LV_ALIGN_BOTTOM_RIGHT, -8, -6);
+    lv_obj_align(gMain.slotNum[s], LV_ALIGN_BOTTOM_RIGHT, -8, -8);
   }
-  gMain.name = text(scr, FONT_L, theme::kText, "");
-  lv_obj_set_width(gMain.name, W - 12);
-  lv_label_set_long_mode(gMain.name, LV_LABEL_LONG_DOT);
-  lv_obj_set_pos(gMain.name, 6, 106);
-  gMain.info = text(scr, FONT_S, theme::kMuted, "");
-  lv_obj_set_width(gMain.info, W - 12);
-  lv_label_set_long_mode(gMain.info, LV_LABEL_LONG_DOT);
-  lv_obj_set_pos(gMain.info, 6, 134);
+  gMain.name = fitText(scr, FONT_L, theme::kText, "", W - 12, false);
+  lv_obj_set_pos(gMain.name, 6, 122);
+  gMain.info = fitText(scr, FONT_S, theme::kMuted, "", W - 12, false);
+  lv_obj_set_pos(gMain.info, 6, 151);
 
-  button(scr, 4, 156, 58, 40, LV_SYMBOL_MINUS, theme::kSurface2, [](lv_event_t*) {
-    remote::setVolume(model().volume - model().volumeRange.step * 5);
-  }, 0, FONT_L);
-  button(scr, W - 62, 156, 58, 40, LV_SYMBOL_PLUS, theme::kSurface2, [](lv_event_t*) {
-    remote::setVolume(model().volume + model().volumeRange.step * 5);
-  }, 0, FONT_L);
-  gMain.vol = text(scr, FONT_M, theme::kText, "");
-  lv_obj_align(gMain.vol, LV_ALIGN_TOP_MID, 0, 166);
-
-  gMain.bypass = button(scr, 4, 200, 114, 38, "", theme::kSurface2, [](lv_event_t*) {
-    remote::setBypass(!model().bypass);
-  });
-  gMain.bypassLbl = text(gMain.bypass, FONT_M, theme::kText, "");
-  lv_obj_center(gMain.bypassLbl);
-  button(scr, 122, 200, 114, 38, "Presets", theme::kSurface2, [](lv_event_t*) {
+  gMain.bypass = bigButton(scr, 0, LV_SYMBOL_POWER, "Bypass", [](lv_event_t*) {
+    if (model().haveSlots) remote::setBypass(!model().bypass);
+  }, &gMain.bypassIcon, &gMain.bypassLbl);
+  bigButton(scr, 1, LV_SYMBOL_LIST, "Presets", [](lv_event_t*) {
     gPickSlot = model().current;
     go(Scr::Picker);
-  });
+  }, nullptr, nullptr);
+  bigButton(scr, 2, LV_SYMBOL_VOLUME_MAX, "", [](lv_event_t*) { go(Scr::Volume); }, nullptr, &gMain.volLbl);
 }
 
 void refreshMain() {
   const auto& m = model();
-  if (m.version == gMainSeen) return;
-  gMainSeen = m.version;
   const bool online = hublink::phase() == hublink::Phase::Online;
   fill(gMain.dot, online && m.ready ? theme::kGood : theme::kWarn);
   lv_label_set_text(gMain.hub, (hublink::hubName() + (m.sim ? " (simulator)" : "")).c_str());
@@ -313,19 +367,19 @@ void refreshMain() {
     const std::string& nm = m.livePreset();
     lv_label_set_text(gMain.name, nm.empty() ? "..." : nm.c_str());
     char b[48];
-    snprintf(b, sizeof b, "Slot %c  -  preset %02d", 'A' + m.current, m.slots[m.current] + 1);
+    snprintf(b, sizeof b, "Tap %c again to edit", 'A' + m.current);
     lv_label_set_text(gMain.info, b);
   } else {
     lv_label_set_text(gMain.name, m.haveState ? "Pedal not ready" : "Waiting for the hub...");
     lv_label_set_text(gMain.info, m.usb.empty() ? m.phase.c_str() : m.usb.c_str());
   }
-  char v[24];
-  snprintf(v, sizeof v, "Volume %.*f", m.volumeRange.decimals, m.volume);
-  lv_label_set_text(gMain.vol, v);
   const uint32_t bb = m.bypass ? paint(theme::kBad) : theme::kSurface2;
   fill(gMain.bypass, bb);
-  lv_obj_set_style_text_color(gMain.bypassLbl, theme::c(theme::onColor(bb)), 0);
-  lv_label_set_text(gMain.bypassLbl, m.bypass ? "BYPASS" : "Active");
+  lv_obj_set_style_bg_color(gMain.bypass, theme::c(theme::mix(bb, 0xFFFFFF, 48)), LV_STATE_PRESSED);
+  lv_obj_set_style_text_color(gMain.bypassLbl, theme::c(textOn(bb)), 0);
+  lv_obj_set_style_text_color(gMain.bypassIcon, theme::c(textOn(bb)), 0);
+  lv_label_set_text(gMain.bypassLbl, m.bypass ? "BYPASSED" : "Bypass");
+  lv_label_set_text(gMain.volLbl, m.volumeRange.format(m.volume).c_str());
 }
 
 // ---- Picker ----
@@ -334,29 +388,18 @@ void buildPicker(lv_obj_t* scr) {
   char t[24];
   snprintf(t, sizeof t, "Load into %c", 'A' + gPickSlot);
   header(scr, t);
-  lv_obj_t* list = lv_obj_create(scr);
-  lv_obj_remove_style_all(list);
-  lv_obj_set_pos(list, 0, 42);
-  lv_obj_set_size(list, W, H - 42);
-  lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_style_pad_row(list, 4, 0);
-  lv_obj_set_style_pad_hor(list, 4, 0);
-  lv_obj_set_style_pad_bottom(list, 8, 0);
-  lv_obj_set_scroll_dir(list, LV_DIR_VER);
+  lv_obj_t* list = column(scr, kHeaderH, 4);
   const auto& m = model();
   lv_obj_t* current = nullptr;
   for (int p = 0; p < remote::kPresets; p++) {
     const bool here = m.haveSlots && m.slots[gPickSlot] == p;
     lv_obj_t* row = box(list);
-    lv_obj_set_size(row, W - 8, 42);
+    lv_obj_set_size(row, LV_PCT(100), 42);
     lv_obj_set_style_radius(row, 8, 0);
-    fill(row, here ? theme::kSurface2 : theme::kSurface);
-    lv_obj_set_style_bg_color(row, theme::c(theme::kBorder), LV_STATE_PRESSED);
-    lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(row, [](lv_event_t* e) {
+    pressable(row, here ? theme::kSurface2 : theme::kSurface, [](lv_event_t* e) {
       remote::loadPreset(gPickSlot, static_cast<int>(arg(e)));
       go(Scr::Main);
-    }, LV_EVENT_CLICKED, reinterpret_cast<void*>(static_cast<intptr_t>(p)));
+    }, p);
     lv_obj_t* chip = box(row);
     lv_obj_set_size(chip, 8, 26);
     lv_obj_set_style_radius(chip, 4, 0);
@@ -364,13 +407,288 @@ void buildPicker(lv_obj_t* scr) {
     fill(chip, ink(m.colors[p], theme::kMarkContrast));
     char b[64];
     snprintf(b, sizeof b, "%02d  %s", p + 1, m.names[p].empty() ? "..." : m.names[p].c_str());
-    lv_obj_t* l = text(row, FONT_M, theme::kText, b);
-    lv_obj_set_width(l, W - 44);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_obj_t* l = fitText(row, FONT_M, theme::kText, b, W - 50, false);
     lv_obj_align(l, LV_ALIGN_LEFT_MID, 24, 0);
     if (here) current = row;
   }
   if (current) lv_obj_scroll_to_view(current, LV_ANIM_OFF);
+}
+
+// ---- Preset: the live preset's signal chain ----
+
+struct BlockRow {
+  lv_obj_t* chip;
+  lv_obj_t* name;
+  lv_obj_t* sum;
+  lv_obj_t* onoff;
+};
+std::vector<BlockRow> gRows;
+lv_obj_t* gTitle = nullptr;
+bool gBuiltWithParams = false;
+
+bool paramsReady() {
+  const auto& m = model();
+  return m.haveParams && !m.defs.empty() && !m.blocks.empty() && m.blockStates.size() >= m.blocks.size();
+}
+
+void buildPreset(lv_obj_t* scr) {
+  gTitle = header(scr, "");
+  gRows.clear();
+  gBuiltWithParams = paramsReady();
+  lv_obj_t* col = column(scr, kHeaderH, 4);
+  if (!gBuiltWithParams) {
+    colText(col, FONT_M, theme::kMuted, "Reading the preset...");
+    remote::askState();
+    return;
+  }
+  const auto& m = model();
+  for (size_t b = 0; b < m.blocks.size(); b++) {
+    lv_obj_t* row = box(col);
+    lv_obj_set_size(row, LV_PCT(100), 54);
+    lv_obj_set_style_radius(row, 8, 0);
+    pressable(row, theme::kSurface, [](lv_event_t* e) {
+      gBlock = static_cast<int>(arg(e));
+      go(Scr::Block);
+    }, static_cast<intptr_t>(b));
+    BlockRow r;
+    r.chip = box(row);
+    lv_obj_set_size(r.chip, 8, 38);
+    lv_obj_set_style_radius(r.chip, 4, 0);
+    lv_obj_align(r.chip, LV_ALIGN_LEFT_MID, 8, 0);
+    r.name = fitText(row, FONT_M, theme::kText, m.blocks[b].name.c_str(), W - 100, false);
+    lv_obj_set_pos(r.name, 24, 5);
+    r.sum = fitText(row, FONT_S, theme::kMuted, "", W - 46, false);
+    lv_obj_set_pos(r.sum, 24, 30);
+    r.onoff = text(row, FONT_S, theme::kMuted, "");
+    lv_obj_align(r.onoff, LV_ALIGN_TOP_RIGHT, -8, 7);
+    gRows.push_back(r);
+  }
+}
+
+void refreshPreset() {
+  const auto& m = model();
+  if (paramsReady() != gBuiltWithParams) {
+    gDirty = true;
+    return;
+  }
+  lv_label_set_text(gTitle, m.haveSlots ? m.livePreset().c_str() : "Preset");
+  if (!gBuiltWithParams) return;
+  for (size_t b = 0; b < gRows.size() && b < m.blockStates.size(); b++) {
+    const auto& st = m.blockStates[b];
+    const uint32_t col = m.blocks[b].color;
+    fill(gRows[b].chip, st.on ? ink(col, theme::kMarkContrast) : theme::kDim);
+    lv_label_set_text(gRows[b].sum, st.sum.c_str());
+    const bool switchable = m.blocks[b].en >= 0;
+    lv_label_set_text(gRows[b].onoff, !switchable ? "" : st.on ? "ON" : "OFF");
+    lv_obj_set_style_text_color(gRows[b].onoff, theme::c(st.on ? ink(theme::kGood) : theme::kMuted), 0);
+  }
+}
+
+// ---- Block: one block's parameters ----
+
+struct ParamRow {
+  int id;
+  lv_obj_t* value;
+};
+std::vector<ParamRow> gParamRows;
+std::vector<int> gBuiltIds;
+
+void onParamRow(lv_event_t* e) {
+  const int id = static_cast<int>(arg(e));
+  const auto& m = model();
+  if (id < 0 || id >= static_cast<int>(m.defs.size()) || id >= static_cast<int>(m.values.size())) return;
+  if (m.defs[id].kind == remote::Kind::Switch) {
+    remote::setParam(id, m.values[id] >= 0.5f ? 0 : 1);  // a switch flips in place
+  } else {
+    gParam = id;
+    go(Scr::Param);
+  }
+}
+
+void buildBlock(lv_obj_t* scr) {
+  const auto& m = model();
+  gParamRows.clear();
+  gBuiltIds.clear();
+  const bool ok = paramsReady() && gBlock < static_cast<int>(m.blocks.size());
+  header(scr, ok ? m.blocks[gBlock].name.c_str() : "Block");
+  lv_obj_t* col = column(scr, kHeaderH, 4);
+  if (!ok) {
+    colText(col, FONT_M, theme::kMuted, "Reading the preset...");
+    return;
+  }
+  gBuiltIds = m.blockStates[gBlock].p;
+  for (int id : gBuiltIds) {
+    if (id < 0 || id >= static_cast<int>(m.defs.size())) continue;
+    lv_obj_t* row = box(col);
+    lv_obj_set_size(row, LV_PCT(100), 46);
+    lv_obj_set_style_radius(row, 8, 0);
+    pressable(row, theme::kSurface, onParamRow, id);
+    lv_obj_t* n = fitText(row, FONT_S, theme::kText, m.defs[id].name.c_str(), 110, false);
+    lv_obj_align(n, LV_ALIGN_LEFT_MID, 10, 0);
+    lv_obj_t* v = fitText(row, FONT_M, ink(m.blocks[gBlock].color), "", W - 12 - 128, false);
+    lv_obj_set_style_text_align(v, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_align(v, LV_ALIGN_RIGHT_MID, -10, 0);
+    gParamRows.push_back({id, v});
+  }
+}
+
+void refreshBlock() {
+  const auto& m = model();
+  // The list depends on the values (a model change shows other parameters).
+  const bool ok = paramsReady() && gBlock < static_cast<int>(m.blocks.size());
+  if (!ok || m.blockStates[gBlock].p != gBuiltIds) {
+    if (ok || !gBuiltIds.empty()) gDirty = true;
+    return;
+  }
+  for (auto& r : gParamRows)
+    if (r.id < static_cast<int>(m.values.size()))
+      lv_label_set_text(r.value, m.defs[r.id].format(m.values[r.id]).c_str());
+}
+
+// ---- Param and Volume: one value, full screen ----
+// The same editor for both: a parameter of the live preset (gEdId >= 0) or
+// the master volume (gEdId < 0). Range: big value, slider, -/+ one step.
+
+int gEdId = -1;
+struct EditorUi {
+  lv_obj_t* value;
+  lv_obj_t* slider;
+  lv_obj_t* toggle;
+  lv_obj_t* toggleLbl;
+  std::vector<lv_obj_t*> options;
+} gEd;
+float gSliderPending = NAN;  // a value dragged to, not sent yet
+uint32_t gSliderSent = 0;
+
+const remote::Def* edDef() {
+  const auto& m = model();
+  if (gEdId < 0) return &m.volumeRange;
+  return gEdId < static_cast<int>(m.defs.size()) ? &m.defs[gEdId] : nullptr;
+}
+
+float edValue() {
+  const auto& m = model();
+  if (gEdId < 0) return m.volume;
+  return gEdId < static_cast<int>(m.values.size()) ? m.values[gEdId] : 0;
+}
+
+void edSet(float v) { gEdId < 0 ? remote::setVolume(v) : remote::setParam(gEdId, v); }
+
+void edStep(lv_event_t* e) {
+  const remote::Def* d = edDef();
+  if (d) edSet(edValue() + static_cast<int>(arg(e)) * d->step);
+}
+
+void onSlider(lv_event_t* e) {
+  const remote::Def* d = edDef();
+  if (!d) return;
+  const float v = d->snap(d->min + lv_slider_get_value(gEd.slider) * d->step);
+  const lv_event_code_t code = lv_event_get_code(e);
+  if (code == LV_EVENT_VALUE_CHANGED) {
+    gSliderPending = v;
+    lv_label_set_text(gEd.value, d->format(v).c_str());
+    // While dragging, a few updates a second: each is a Bluetooth write.
+    if (millis() - gSliderSent > 120) {
+      gSliderSent = millis();
+      edSet(v);
+      gSliderPending = NAN;
+    }
+  } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
+    edSet(v);
+    gSliderPending = NAN;
+  }
+}
+
+void buildEditor(lv_obj_t* scr, bool volume) {
+  gEd = EditorUi();
+  const remote::Def* d = edDef();
+  std::string title = volume ? "Master volume" : d ? d->name : "Parameter";
+  const auto& m = model();
+  if (!volume && gBlock < static_cast<int>(m.blocks.size())) title = m.blocks[gBlock].name + ": " + title;
+  header(scr, title.c_str());
+  if (!d || (!volume && !paramsReady())) {
+    lv_obj_t* l = text(scr, FONT_M, theme::kMuted, "Reading the preset...");
+    lv_obj_align(l, LV_ALIGN_CENTER, 0, 0);
+    return;
+  }
+  if (d->kind == remote::Kind::Select) {
+    lv_obj_t* col = column(scr, kHeaderH, 4);
+    for (size_t i = 0; i < d->options.size(); i++) {
+      lv_obj_t* row = box(col);
+      lv_obj_set_size(row, LV_PCT(100), 42);
+      lv_obj_set_style_radius(row, 8, 0);
+      pressable(row, theme::kSurface, [](lv_event_t* e) {
+        const remote::Def* dd = edDef();
+        if (dd) edSet(dd->min + static_cast<float>(arg(e)));
+      }, static_cast<intptr_t>(i));
+      lv_obj_t* l = fitText(row, FONT_M, theme::kText, d->options[i].c_str(), W - 40, false);
+      lv_obj_align(l, LV_ALIGN_LEFT_MID, 12, 0);
+      gEd.options.push_back(row);
+    }
+    const long cur = std::lround(edValue() - d->min);
+    if (cur >= 0 && cur < static_cast<long>(gEd.options.size()))
+      lv_obj_scroll_to_view(gEd.options[cur], LV_ANIM_OFF);
+    return;
+  }
+  if (d->kind == remote::Kind::Switch) {
+    gEd.toggle = button(scr, 20, 80, W - 40, 90, "", theme::kSurface2, [](lv_event_t*) {
+      edSet(edValue() >= 0.5f ? 0 : 1);
+    });
+    gEd.toggleLbl = text(gEd.toggle, FONT_XL, theme::kText, "");
+    lv_obj_center(gEd.toggleLbl);
+    return;
+  }
+  // Range: value (with the volume icon), slider, -/+ one step.
+  if (volume) {
+    lv_obj_t* icon = text(scr, FONT_XXL, theme::kAccent, LV_SYMBOL_VOLUME_MAX);
+    lv_obj_set_pos(icon, 22, 52);
+    gEd.value = fitText(scr, FONT_XXL, theme::kText, "", W - 110, false);
+    lv_obj_set_style_text_align(gEd.value, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_pos(gEd.value, 96, 52);
+  } else {
+    gEd.value = fitText(scr, FONT_XL, theme::kText, "", W - 16, false);
+    lv_obj_set_style_text_align(gEd.value, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_pos(gEd.value, 8, 64);
+  }
+  gEd.slider = lv_slider_create(scr);
+  lv_obj_set_size(gEd.slider, W - 56, 14);
+  lv_obj_set_pos(gEd.slider, 28, 128);
+  lv_obj_set_ext_click_area(gEd.slider, 18);
+  lv_slider_set_range(gEd.slider, 0, d->steps());
+  lv_obj_set_style_bg_color(gEd.slider, theme::c(theme::kSurface2), LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(gEd.slider, LV_OPA_COVER, LV_PART_MAIN);
+  lv_obj_set_style_bg_color(gEd.slider, theme::c(theme::kAccent), LV_PART_INDICATOR);
+  lv_obj_set_style_bg_color(gEd.slider, theme::c(0xFFFFFF), LV_PART_KNOB);
+  lv_obj_set_style_pad_all(gEd.slider, 6, LV_PART_KNOB);
+  lv_obj_add_event_cb(gEd.slider, onSlider, LV_EVENT_ALL, nullptr);
+  button(scr, 6, 166, (W - 18) / 2, 66, LV_SYMBOL_MINUS, theme::kSurface2, edStep, -1, FONT_XL);
+  button(scr, 12 + (W - 18) / 2, 166, (W - 18) / 2, 66, LV_SYMBOL_PLUS, theme::kSurface2, edStep, 1, FONT_XL);
+}
+
+void refreshEditor() {
+  const remote::Def* d = edDef();
+  if (!d) return;
+  const float v = edValue();
+  if (gEd.value && gEd.slider) {
+    const bool dragging = lv_obj_has_state(gEd.slider, LV_STATE_PRESSED) || !std::isnan(gSliderPending);
+    if (!dragging) {
+      lv_label_set_text(gEd.value, d->format(v).c_str());
+      lv_slider_set_value(gEd.slider, static_cast<int32_t>(std::lround((v - d->min) / d->step)), LV_ANIM_OFF);
+    }
+  }
+  if (gEd.toggle) {
+    const bool on = v >= 0.5f;
+    const uint32_t bg = on ? paint(theme::kGood) : theme::kSurface2;
+    fill(gEd.toggle, bg);
+    lv_obj_set_style_text_color(gEd.toggleLbl, theme::c(textOn(bg)), 0);
+    lv_label_set_text(gEd.toggleLbl, d->format(v).c_str());
+  }
+  for (size_t i = 0; i < gEd.options.size(); i++) {
+    const bool here = std::lround(v - d->min) == static_cast<long>(i);
+    fill(gEd.options[i], here ? paint(theme::kAccent) : theme::kSurface);
+    lv_obj_t* l = lv_obj_get_child(gEd.options[i], 0);
+    lv_obj_set_style_text_color(l, theme::c(here ? textOn(paint(theme::kAccent)) : theme::kText), 0);
+  }
 }
 
 // ---- Settings ----
@@ -381,59 +699,44 @@ struct SettingsUi {
   lv_obj_t* pairBtnLbl;
   lv_obj_t* forgetLbl;
 } gSet;
-uint32_t gSetSeen = ~0u;
 uint32_t gSetSecond = 0;
 
 void buildSettings(lv_obj_t* scr) {
-  gSetSeen = ~0u;
   header(scr, "Settings");
   const auto& m = model();
-  std::string about = "Hub: " + hublink::hubName() + "\nHub firmware " + (m.fw.empty() ? "?" : m.fw) + ", remote " +
-                      FW_VERSION;
-  lv_obj_t* a = text(scr, FONT_S, theme::kMuted, about.c_str());
-  lv_obj_set_width(a, W - 12);
-  lv_label_set_long_mode(a, LV_LABEL_LONG_DOT);
-  lv_obj_set_pos(a, 6, 44);
-  gSet.pairStatus = text(scr, FONT_S, theme::kText, "");
-  lv_obj_set_width(gSet.pairStatus, W - 12);
-  lv_label_set_long_mode(gSet.pairStatus, LV_LABEL_LONG_WRAP);
-  lv_obj_set_pos(gSet.pairStatus, 6, 88);
-  gSet.pairBtn = button(scr, 6, 140, W - 12, 42, "", theme::kAccent, [](lv_event_t*) {
-    const auto& m = model();
-    const bool open = m.pairMode == "auto" || m.pairMode == "request";
+  lv_obj_t* col = column(scr, kHeaderH);
+  const std::string about = "Hub: " + hublink::hubName() + "\nHub firmware " + (m.fw.empty() ? "?" : m.fw) +
+                            ", remote " + FW_VERSION;
+  colText(col, FONT_S, theme::kMuted, about.c_str());
+  gSet.pairStatus = colText(col, FONT_S, theme::kText, "");
+  gSet.pairBtn = rowButton(col, "", theme::kAccent, [](lv_event_t*) {
+    const auto& mm = model();
+    const bool open = mm.pairMode == "auto" || mm.pairMode == "request";
     open ? remote::pairStop() : remote::pairOpen();
-  });
-  gSet.pairBtnLbl = text(gSet.pairBtn, FONT_M, 0x000000, "");
-  lv_obj_center(gSet.pairBtnLbl);
-  button(scr, 6, 190, (W - 18) / 2, 44, "New hub", theme::kSurface2, [](lv_event_t*) {
+  }, 0, &gSet.pairBtnLbl);
+  rowButton(col, "Pair another hub", theme::kSurface2, [](lv_event_t*) {
     hublink::scan();
     go(Scr::Connect);
   });
-  lv_obj_t* f = button(scr, 12 + (W - 18) / 2, 190, (W - 18) / 2, 44, "", paint(theme::kBad), [](lv_event_t*) {
+  rowButton(col, "Forget this hub", paint(theme::kBad), [](lv_event_t*) {
     if (!gForgetArmed) {
       gForgetArmed = true;
-      lv_label_set_text(gSet.forgetLbl, "Sure?");
+      lv_label_set_text(gSet.forgetLbl, "Tap again to forget");
       return;
     }
     hublink::forgetHub();
     go(Scr::Connect);
-  });
-  gSet.forgetLbl = text(f, FONT_M, theme::onColor(paint(theme::kBad)), "Forget hub");
-  lv_obj_center(gSet.forgetLbl);
+  }, 0, &gSet.forgetLbl);
 }
 
 void refreshSettings() {
   const auto& m = model();
-  const uint32_t second = millis() / 1000;
-  if (m.version == gSetSeen && second == gSetSecond) return;
-  gSetSeen = m.version;
-  gSetSecond = second;
   const bool open = m.pairMode == "auto" || m.pairMode == "request";
   char b[160];
   if (!m.pairKnown) {
     snprintf(b, sizeof b, "The hub's firmware doesn't report pairing.");
   } else if (!m.pairFixed) {
-    snprintf(b, sizeof b, "This hub shows a code on its screen: phones pair with it any time. %d of %d paired.",
+    snprintf(b, sizeof b, "This hub shows a code on its screen: devices pair with it any time. %d of %d paired.",
              static_cast<int>(m.bonds.size()), m.pairMax);
   } else if (open) {
     const int left = std::max(0, m.pairLeft - static_cast<int>((millis() - m.pairAt) / 1000));
@@ -447,8 +750,7 @@ void refreshSettings() {
              m.pairLast.empty() ? "" : ", last: ", m.pairLast.c_str());
   }
   lv_label_set_text(gSet.pairStatus, b);
-  const bool canPair = m.pairKnown && m.pairFixed;
-  if (canPair) lv_obj_remove_flag(gSet.pairBtn, LV_OBJ_FLAG_HIDDEN);
+  if (m.pairKnown && m.pairFixed) lv_obj_remove_flag(gSet.pairBtn, LV_OBJ_FLAG_HIDDEN);
   else lv_obj_add_flag(gSet.pairBtn, LV_OBJ_FLAG_HIDDEN);
   lv_label_set_text(gSet.pairBtnLbl, open ? "Stop pairing" : "Pair a new device");
 }
@@ -464,17 +766,82 @@ void build() {
   lv_obj_clean(scr);
   fill(scr, theme::kBg);
   lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
+  gSeen = ~0u;
+  gSliderPending = NAN;
   switch (gScr) {
     case Scr::Connect: buildConnect(scr); break;
     case Scr::Keypad: buildKeypad(scr); break;
     case Scr::Main: buildMain(scr); break;
     case Scr::Picker: buildPicker(scr); break;
+    case Scr::Preset: buildPreset(scr); break;
+    case Scr::Block: buildBlock(scr); break;
+    case Scr::Param: gEdId = gParam; buildEditor(scr, false); break;
+    case Scr::Volume: gEdId = -1; buildEditor(scr, true); break;
     case Scr::Settings: buildSettings(scr); break;
   }
   gDirty = false;
 }
 
+void refresh() {
+  const auto& m = model();
+  const uint32_t second = millis() / 1000;
+  const bool tick = gScr == Scr::Settings && second != gSetSecond;  // the pairing countdown
+  if (m.version == gSeen && !tick) return;
+  gSeen = m.version;
+  gSetSecond = second;
+  switch (gScr) {
+    case Scr::Main: refreshMain(); break;
+    case Scr::Preset: refreshPreset(); break;
+    case Scr::Block: refreshBlock(); break;
+    case Scr::Param:
+    case Scr::Volume: refreshEditor(); break;
+    case Scr::Settings: refreshSettings(); break;
+    default: break;
+  }
+}
+
 }  // namespace
+
+void debugStep(int dir) {
+  if (gScr != Scr::Param && gScr != Scr::Volume) return;
+  const remote::Def* d = edDef();
+  if (d) edSet(edValue() + dir * d->step);
+}
+
+void debugValue() {
+  const remote::Def* d = edDef();
+  if ((gScr == Scr::Param || gScr == Scr::Volume) && d)
+    logf("UI", "%s = %s", gScr == Scr::Volume ? "volume" : d->name.c_str(), d->format(edValue()).c_str());
+}
+
+void debugGo(int screen) {
+  if (hublink::phase() != hublink::Phase::Online) return;
+  const auto& m = model();
+  switch (screen) {
+    case 1: go(Scr::Main); break;
+    case 2: go(Scr::Preset); break;
+    case 3: gBlock = 3; go(Scr::Block); break;  // the amp
+    case 4:
+      gBlock = 3;
+      gParam = gBlock < static_cast<int>(m.blockStates.size()) && m.blockStates[gBlock].p.size() > 1
+                   ? m.blockStates[gBlock].p[1]
+                   : 0;
+      go(Scr::Param);
+      break;
+    case 5: go(Scr::Volume); break;
+    case 6: go(Scr::Settings); break;
+    case 7: gPickSlot = m.current; go(Scr::Picker); break;
+    case 8:  // a select: the amp model, or the first select there is
+      gParam = -1;
+      for (size_t i = 0; i < m.defs.size() && gParam < 0; i++)
+        if (m.defs[i].kind == remote::Kind::Select && m.defs[i].options.size() > 4) gParam = static_cast<int>(i);
+      if (gParam < 0) gParam = 0;
+      gBlock = 3;
+      go(Scr::Param);
+      break;
+    default: break;
+  }
+}
 
 void init() {
   go(hublink::phase() == hublink::Phase::Online ? Scr::Main : Scr::Connect);
@@ -510,13 +877,13 @@ void loop() {
 
   switch (board::pollButtons()) {
     case board::Button::PlusShort:
-      if (gScr == Scr::Main && m.haveSlots) remote::activateSlot((m.current + 1) % 3);
+      if (online && m.haveSlots) remote::activateSlot((m.current + 1) % 3);
       break;
     case board::Button::BootShort:
       if (online && m.haveSlots) remote::setBypass(!m.bypass);
       break;
     case board::Button::PwrShort:
-      if (online) go(Scr::Main);
+      if (online && gScr != Scr::Main) go(parentOf(gScr));
       break;
     case board::Button::PwrLong:
       logf("UI", "power off");
@@ -526,8 +893,8 @@ void loop() {
   }
 
   if (gDirty) build();
-  if (gScr == Scr::Main) refreshMain();
-  if (gScr == Scr::Settings) refreshSettings();
+  refresh();
+  if (gDirty) build();  // a refresh found the screen out of date
   board::tick();
 }
 

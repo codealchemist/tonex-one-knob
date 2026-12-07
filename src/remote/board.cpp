@@ -178,6 +178,60 @@ Button pollButtons() {
   return Button::None;
 }
 
+// The screen as base64 RGB565 rows on the console (tools/screenshot.py).
+void screenshot() {
+  lv_draw_buf_t* snap = lv_snapshot_take(lv_screen_active(), LV_COLOR_FORMAT_RGB565);
+  if (!snap) {
+    logf("Display", "screenshot: snapshot failed (out of memory?)");
+    return;
+  }
+  const int w = snap->header.w, h = snap->header.h, stride = snap->header.stride;
+  // Blend the top layer (toasts) over it, as the panel shows it.
+  if (lv_obj_get_child_count(lv_layer_top()) > 0) {
+    lv_draw_buf_t* top = lv_snapshot_take(lv_layer_top(), LV_COLOR_FORMAT_ARGB8888);
+    if (top && top->header.w == w && top->header.h == h) {
+      for (int y = 0; y < h; y++) {
+        uint16_t* d = reinterpret_cast<uint16_t*>(snap->data + y * stride);
+        const uint8_t* t = top->data + y * top->header.stride;
+        for (int x = 0; x < w; x++, t += 4) {
+          const uint32_t a = t[3];
+          if (!a) continue;
+          const uint16_t v = d[x];
+          const uint32_t r = ((v >> 11) & 31) * 255 / 31, g = ((v >> 5) & 63) * 255 / 63, b = (v & 31) * 255 / 31;
+          const uint32_t R = (t[2] * a + r * (255 - a)) / 255, G = (t[1] * a + g * (255 - a)) / 255,
+                         B = (t[0] * a + b * (255 - a)) / 255;
+          d[x] = ((R >> 3) << 11) | ((G >> 2) << 5) | (B >> 3);
+        }
+      }
+    }
+    if (top) lv_draw_buf_destroy(top);
+  }
+  char line[96];
+  snprintf(line, sizeof line, "\nSCREENSHOT BEGIN %d %d\n", w, h);
+  logBulk(line);
+  static const char kB64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  // One base64 line per pixel row: 640 bytes -> 856 chars.
+  static char out[1024];
+  for (int y = 0; y < h; y++) {
+    const uint8_t* row = snap->data + y * stride;
+    const int n = w * 2;
+    int o = 0;
+    for (int i = 0; i < n; i += 3) {
+      const uint32_t v = (row[i] << 16) | ((i + 1 < n ? row[i + 1] : 0) << 8) | (i + 2 < n ? row[i + 2] : 0);
+      out[o++] = kB64[(v >> 18) & 63];
+      out[o++] = kB64[(v >> 12) & 63];
+      out[o++] = i + 1 < n ? kB64[(v >> 6) & 63] : '=';
+      out[o++] = i + 2 < n ? kB64[v & 63] : '=';
+    }
+    out[o++] = '\n';
+    out[o] = 0;
+    logBulk(out);
+    if ((y & 15) == 0) delay(1);  // let the USB FIFO drain
+  }
+  logBulk("SCREENSHOT END\n");
+  lv_draw_buf_destroy(snap);
+}
+
 void powerOff() {
   setBrightness(0);
   digitalWrite(PIN_POWER_LATCH, LOW);  // on USB power the board stays on

@@ -17,6 +17,7 @@ void init();  // power latch first, then screen (LVGL display) and touch (LVGL p
 void tick();  // LVGL timers and refresh; call often from loop()
 void setBrightness(uint8_t percent);
 Button pollButtons();
-void powerOff();  // on battery: cuts the power latch
+void powerOff();
+void screenshot();  // to the console, for tools/screenshot.py  // on battery: cuts the power latch
 
 }  // namespace board
