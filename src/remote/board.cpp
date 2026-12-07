@@ -187,7 +187,7 @@ Button pollButtons() {
       gLastActivity = now;
     } else if (down && !b.longFired && now - b.since >= kLongMs) {
       b.longFired = true;
-      return kLong[i];  // held on purpose, even to wake
+      if (!b.swallow || i == 1) return kLong[i];  // PWR's hold (power off) works even asleep
     } else if (!down && b.down) {
       b.down = false;
       if (!b.longFired && !b.swallow && now - b.since >= 30) return kShort[i];

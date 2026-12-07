@@ -12,5 +12,7 @@ void debugGo(int screen);
 // Console: the open editor's -/+ (dir -1/1), and its value to the log.
 void debugStep(int dir);
 void debugValue();
+// Console: as if BOOT press (0), BOOT hold (1), PLUS press (2), PLUS hold (3).
+void debugAction(int i);
 
 }  // namespace ui

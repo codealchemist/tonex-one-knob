@@ -304,13 +304,16 @@ reconnects by itself.
   pair another hub, forget this hub.
 - **Waking:** a touch or a button press wakes a dimmed or dark screen
   and does nothing else (holding PWR still powers off).
-- **Buttons:** PLUS next slot, BOOT bypass, PWR back (hold: power off on
-  battery).
+- **Buttons:** BOOT and PLUS, press and hold, are set in Settings >
+  Buttons (bypass, next/previous slot, slot A/B/C, volume +/-1,
+  next/previous preset, volume screen, nothing). Defaults: BOOT bypass,
+  PLUS next slot, PLUS hold previous slot. PWR is fixed: back, hold to
+  power off on battery.
 
 Its console (115200), for tests: `h` find hubs, `p` and six digits pair
 with the first one found, `f` forget the hub, `n` next slot, `b` bypass,
 `v` volume up, `m` show the state, `1`-`9` open a screen (`9` brightness), `+` `-` press the
-open editor's buttons, `?` log its value, `c` the battery, `D` `O` the dim and screen-off lists, `s` screenshot (for
+open editor's buttons, `?` log its value, `c` the battery, `D` `O` the dim and screen-off lists, `K` buttons, `w`-`z` run BOOT/PLUS press/hold, `s` screenshot (for
 `tools/screenshot.py`), `r` reboot.
 
 Protocol unit tests run on the computer, no board needed:

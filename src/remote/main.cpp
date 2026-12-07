@@ -28,7 +28,8 @@ void loop() {
   // 'n' next slot, 'b' bypass, 'v' volume up, 'm' shows the model, 's'
   // screenshot, '1'..'9' open a screen (ui::debugGo), '+' '-' the editor's
   // buttons, '?' its value, 'c' the battery, 'D' 'O' the dim and
-  // screen-off lists;
+  // screen-off lists, 'K' buttons, 'L' the PLUS hold list, 'w'..'z' run
+  // BOOT press/hold, PLUS press/hold;
   // 'p' and 6 digits pairs with the first hub found (as the keypad does).
   static std::string code;
   static bool readingCode = false;
@@ -53,6 +54,9 @@ void loop() {
     if (ch >= '1' && ch <= '9') ui::debugGo(ch - '0');
     if (ch == '+' || ch == '-') ui::debugStep(ch == '+' ? 1 : -1);
     if (ch == '?') ui::debugValue();
+    if (ch == 'K') ui::debugGo(12);  // the Buttons screen; 'L' the PLUS hold list
+    if (ch == 'L') ui::debugGo(13);
+    if (ch >= 'w' && ch <= 'z') ui::debugAction(ch - 'w');  // BOOT press/hold, PLUS press/hold
     if (ch == 'D') ui::debugGo(10);  // the dim and screen-off lists
     if (ch == 'O') ui::debugGo(11);
     if (ch == 'c') {

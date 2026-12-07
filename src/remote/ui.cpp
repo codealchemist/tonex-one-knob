@@ -36,7 +36,8 @@ constexpr int W = board::kScreenW, H = board::kScreenH;
 constexpr int kHeaderH = 42;
 
 enum class Scr : uint8_t {
-  Connect, Keypad, Main, Picker, Preset, Block, Param, Volume, Settings, Brightness, DimAfter, OffAfter
+  Connect, Keypad, Main, Picker, Preset, Block, Param, Volume, Settings, Brightness, DimAfter, OffAfter,
+  Buttons, ButtonPick
 };
 Scr gScr = Scr::Connect;
 bool gDirty = true;  // rebuild the screen
@@ -53,7 +54,9 @@ Scr parentOf(Scr s) {
     case Scr::Param: return Scr::Block;
     case Scr::Brightness:
     case Scr::DimAfter:
-    case Scr::OffAfter: return Scr::Settings;
+    case Scr::OffAfter:
+    case Scr::Buttons: return Scr::Settings;
+    case Scr::ButtonPick: return Scr::Buttons;
     default: return Scr::Main;
   }
 }
@@ -137,6 +140,81 @@ void setSaver(float& field, const remote::Def& d, const char* key, float v) {
   p.begin("remoteui", false);
   p.putUChar(key, static_cast<uint8_t>(v));
   p.end();
+}
+
+// ---- what BOOT and PLUS do (PWR is fixed: back, hold to power off) ----
+
+enum Action : uint8_t {
+  kNothing, kBypass, kNextSlot, kPrevSlot, kSlotA, kSlotB, kSlotC, kVolUp, kVolDown, kNextPreset, kPrevPreset,
+  kVolumeScreen, kActions
+};
+const char* const kActionNames[kActions] = {"Nothing",     "Bypass on/off",   "Next slot",      "Previous slot",
+                                            "Slot A",      "Slot B",          "Slot C",         "Volume +1",
+                                            "Volume -1",   "Next preset",     "Previous preset", "Volume screen"};
+constexpr float kButtonVolStep = 1.0f;  // a press is a bigger step than the editor's 0.1
+
+// The four configurable presses: BOOT press, BOOT hold, PLUS press, PLUS hold.
+constexpr int kButtonSlots = 4;
+const char* const kButtonNames[kButtonSlots] = {"BOOT press", "BOOT hold", "PLUS press", "PLUS hold"};
+const char* const kButtonKeys[kButtonSlots] = {"bs", "bl", "ps", "pl"};
+constexpr uint8_t kButtonDefaults[kButtonSlots] = {kBypass, kNothing, kNextSlot, kPrevSlot};
+float gButton[kButtonSlots] = {kBypass, kNothing, kNextSlot, kPrevSlot};
+int gButtonPick = 0;  // ButtonPick: which of the four
+
+remote::Def actionDef(const char* name) {
+  remote::Def d;
+  d.name = name;
+  d.kind = remote::Kind::Select;
+  d.min = 0;
+  d.max = kActions - 1;
+  d.step = 1;
+  d.decimals = 0;
+  for (int i = 0; i < kActions; i++) d.options.push_back(kActionNames[i]);
+  return d;
+}
+const remote::Def kButtonDef[kButtonSlots] = {actionDef(kButtonNames[0]), actionDef(kButtonNames[1]),
+                                              actionDef(kButtonNames[2]), actionDef(kButtonNames[3])};
+
+void loadButtons() {
+  Preferences p;
+  p.begin("remoteui", true);
+  for (int i = 0; i < kButtonSlots; i++) gButton[i] = kButtonDef[i].snap(p.getUChar(kButtonKeys[i], kButtonDefaults[i]));
+  p.end();
+}
+
+void setButton(int i, float v) {
+  v = kButtonDef[i].snap(v);
+  if (v == gButton[i]) return;
+  gButton[i] = v;
+  gBrightnessSeq++;  // the open list redraws
+  Preferences p;
+  p.begin("remoteui", false);
+  p.putUChar(kButtonKeys[i], static_cast<uint8_t>(v));
+  p.end();
+  logf("UI", "%s: %s", kButtonNames[i], kActionNames[static_cast<int>(v)]);
+}
+
+void go(Scr s);
+
+void runAction(int a) {
+  const auto& m = model();
+  if (a == kNothing || !m.haveSlots) return;
+  switch (a) {
+    case kBypass: remote::setBypass(!m.bypass); break;
+    case kNextSlot: remote::activateSlot((m.current + 1) % 3); break;
+    case kPrevSlot: remote::activateSlot((m.current + 2) % 3); break;
+    case kSlotA: remote::activateSlot(0); break;
+    case kSlotB: remote::activateSlot(1); break;
+    case kSlotC: remote::activateSlot(2); break;
+    case kVolUp: remote::setVolume(m.volume + kButtonVolStep); break;
+    case kVolDown: remote::setVolume(m.volume - kButtonVolStep); break;
+    case kNextPreset: remote::loadPreset(m.current, (m.slots[m.current] + 1) % remote::kPresets); break;
+    case kPrevPreset:
+      remote::loadPreset(m.current, (m.slots[m.current] + remote::kPresets - 1) % remote::kPresets);
+      break;
+    case kVolumeScreen: go(Scr::Volume); break;
+    default: break;
+  }
 }
 
 enum class Lit : uint8_t { Awake, Dim, Off };
@@ -688,7 +766,7 @@ void refreshBlock() {
 // the master volume (gEdId < 0). Range: big value, slider, -/+ one step.
 
 int gEdId = -1;  // a parameter; -1 master volume, -2 screen brightness, -3/-4 dim/off times
-constexpr int kEdVolume = -1, kEdBrightness = -2, kEdDim = -3, kEdOff = -4;
+constexpr int kEdVolume = -1, kEdBrightness = -2, kEdDim = -3, kEdOff = -4, kEdButton = -5;
 struct EditorUi {
   lv_obj_t* value;
   lv_obj_t* slider;
@@ -704,6 +782,7 @@ const remote::Def* edDef() {
   if (gEdId == kEdBrightness) return &kBrightness;
   if (gEdId == kEdDim) return &kDimAfter;
   if (gEdId == kEdOff) return &kOffAfter;
+  if (gEdId == kEdButton) return &kButtonDef[gButtonPick];
   if (gEdId < 0) return &m.volumeRange;
   return gEdId < static_cast<int>(m.defs.size()) ? &m.defs[gEdId] : nullptr;
 }
@@ -713,6 +792,7 @@ float edValue() {
   if (gEdId == kEdBrightness) return gBrightness;
   if (gEdId == kEdDim) return gDimAfter;
   if (gEdId == kEdOff) return gOffAfter;
+  if (gEdId == kEdButton) return gButton[gButtonPick];
   if (gEdId < 0) return m.volume;
   return gEdId < static_cast<int>(m.values.size()) ? m.values[gEdId] : 0;
 }
@@ -721,6 +801,7 @@ void edSet(float v) {
   if (gEdId == kEdBrightness) setBrightness(v);
   else if (gEdId == kEdDim) setSaver(gDimAfter, kDimAfter, "dim", v);
   else if (gEdId == kEdOff) setSaver(gOffAfter, kOffAfter, "off", v);
+  else if (gEdId == kEdButton) setButton(gButtonPick, v);
   else if (gEdId == kEdVolume) remote::setVolume(v);
   else remote::setParam(gEdId, v);
 }
@@ -843,6 +924,21 @@ void refreshEditor() {
   }
 }
 
+// ---- Buttons: what BOOT and PLUS do ----
+
+void buildButtons(lv_obj_t* scr) {
+  header(scr, "Buttons");
+  lv_obj_t* col = column(scr, kHeaderH);
+  for (int i = 0; i < kButtonSlots; i++) {
+    const std::string t = std::string(kButtonNames[i]) + "\n" + kActionNames[static_cast<int>(gButton[i])];
+    rowButton(col, t.c_str(), theme::kSurface2, [](lv_event_t* e) {
+      gButtonPick = static_cast<int>(arg(e));
+      go(Scr::ButtonPick);
+    }, i);
+  }
+  colText(col, FONT_S, theme::kMuted, "PWR: back one screen; hold to power off. A press on a dimmed or dark screen only wakes it.");
+}
+
 // ---- Settings ----
 
 struct SettingsUi {
@@ -864,6 +960,7 @@ void buildSettings(lv_obj_t* scr) {
   rowButton(col, "", theme::kSurface2, [](lv_event_t*) { go(Scr::Brightness); }, 0, &gSet.brightLbl);
   rowButton(col, "", theme::kSurface2, [](lv_event_t*) { go(Scr::DimAfter); }, 0, &gSet.dimLbl);
   rowButton(col, "", theme::kSurface2, [](lv_event_t*) { go(Scr::OffAfter); }, 0, &gSet.offLbl);
+  rowButton(col, LV_SYMBOL_KEYBOARD "  Buttons", theme::kSurface2, [](lv_event_t*) { go(Scr::Buttons); });
   gSet.bat = colText(col, FONT_S, theme::kText, "");
   const std::string about = "Hub: " + hublink::hubName() + "\nHub firmware " + (m.fw.empty() ? "?" : m.fw) +
                             ", remote " + FW_VERSION;
@@ -952,6 +1049,8 @@ void build() {
     case Scr::Brightness: gEdId = kEdBrightness; buildEditor(scr); break;
     case Scr::DimAfter: gEdId = kEdDim; buildEditor(scr); break;
     case Scr::OffAfter: gEdId = kEdOff; buildEditor(scr); break;
+    case Scr::Buttons: buildButtons(scr); break;
+    case Scr::ButtonPick: gEdId = kEdButton; buildEditor(scr); break;
     case Scr::Settings: buildSettings(scr); break;
   }
   gDirty = false;
@@ -980,7 +1079,8 @@ void refresh() {
     case Scr::Volume:
     case Scr::Brightness:
     case Scr::DimAfter:
-    case Scr::OffAfter: refreshEditor(); break;
+    case Scr::OffAfter:
+    case Scr::ButtonPick: refreshEditor(); break;
     case Scr::Settings: refreshSettings(); break;
     default: break;
   }
@@ -990,7 +1090,7 @@ void refresh() {
 
 void debugStep(int dir) {
   if (gScr != Scr::Param && gScr != Scr::Volume && gScr != Scr::Brightness && gScr != Scr::DimAfter &&
-      gScr != Scr::OffAfter)
+      gScr != Scr::OffAfter && gScr != Scr::ButtonPick)
     return;
   const remote::Def* d = edDef();
   if (d) edSet(edValue() + dir * d->step);
@@ -999,8 +1099,12 @@ void debugStep(int dir) {
 void debugValue() {
   const remote::Def* d = edDef();
   if ((gScr == Scr::Param || gScr == Scr::Volume || gScr == Scr::Brightness || gScr == Scr::DimAfter ||
-       gScr == Scr::OffAfter) && d)
+       gScr == Scr::OffAfter || gScr == Scr::ButtonPick) && d)
     logf("UI", "%s = %s", gScr == Scr::Volume ? "volume" : d->name.c_str(), d->format(edValue()).c_str());
+}
+
+void debugAction(int i) {
+  if (i >= 0 && i < kButtonSlots && hublink::phase() == hublink::Phase::Online) runAction(static_cast<int>(gButton[i]));
 }
 
 void debugGo(int screen) {
@@ -1023,6 +1127,8 @@ void debugGo(int screen) {
     case 9: go(Scr::Brightness); break;
     case 10: go(Scr::DimAfter); break;
     case 11: go(Scr::OffAfter); break;
+    case 12: go(Scr::Buttons); break;
+    case 13: gButtonPick = 3; go(Scr::ButtonPick); break;  // PLUS hold
     case 8:  // a select: the amp model, or the first select there is
       gParam = -1;
       for (size_t i = 0; i < m.defs.size() && gParam < 0; i++)
@@ -1040,6 +1146,7 @@ void init() {
   build();
   loadBrightness();
   loadSaver();
+  loadButtons();
   board::setBrightness(static_cast<uint8_t>(gBrightness));
 }
 
@@ -1070,12 +1177,10 @@ void loop() {
   }
 
   switch (board::pollButtons()) {
-    case board::Button::PlusShort:
-      if (online && m.haveSlots) remote::activateSlot((m.current + 1) % 3);
-      break;
-    case board::Button::BootShort:
-      if (online && m.haveSlots) remote::setBypass(!m.bypass);
-      break;
+    case board::Button::BootShort: if (online) runAction(static_cast<int>(gButton[0])); break;
+    case board::Button::BootLong: if (online) runAction(static_cast<int>(gButton[1])); break;
+    case board::Button::PlusShort: if (online) runAction(static_cast<int>(gButton[2])); break;
+    case board::Button::PlusLong: if (online) runAction(static_cast<int>(gButton[3])); break;
     case board::Button::PwrShort:
       if (online && gScr != Scr::Main) go(parentOf(gScr));
       break;
