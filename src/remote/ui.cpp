@@ -391,7 +391,8 @@ void buildConnect(lv_obj_t* scr) {
                       : ph == hublink::Phase::Connecting ? hub.c_str()
                                                          : "Pair with a hub";
   lv_obj_t* col = column(scr, 6);
-  // Bluetooth, pulsing while it works on it; amber while the last try failed.
+  // Bluetooth (under the title), pulsing while it works on it; amber while
+  // the last try failed.
   const bool working = ph != hublink::Phase::NoHub;
   const uint32_t iconCol = ph == hublink::Phase::Connecting && !hublink::problem().empty() ? theme::kWarn
                            : working                                                       ? theme::kAccent
@@ -412,6 +413,7 @@ void buildConnect(lv_obj_t* scr) {
     lv_anim_start(&a);
   }
   lv_obj_t* t = colText(col, FONT_L, theme::kText, title);
+  lv_obj_move_to_index(t, 0);  // the title first, the icon under it
   lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
   lv_obj_set_height(t, lv_font_get_line_height(FONT_L));
   std::string st = hublink::status();
