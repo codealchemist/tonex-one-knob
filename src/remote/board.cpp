@@ -6,7 +6,10 @@
 #include <esp_lcd_panel_io.h>
 #include <esp_lcd_panel_ops.h>
 #include <esp_lcd_panel_st7789.h>
+#include <driver/gpio.h>
+#include <driver/rtc_io.h>
 #include <driver/spi_master.h>
+#include <esp_sleep.h>
 #include <lvgl.h>
 
 #include "log.h"
@@ -110,7 +113,18 @@ void init() {
   // On battery the board stays on only while this is high: first thing.
   pinMode(PIN_POWER_LATCH, OUTPUT);
   digitalWrite(PIN_POWER_LATCH, HIGH);
-  for (auto& b : gBtns) pinMode(b.pin, INPUT_PULLUP);
+  gpio_hold_dis(static_cast<gpio_num_t>(PIN_POWER_LATCH));  // held through a deep sleep
+  gpio_deep_sleep_hold_dis();
+  for (auto& b : gBtns) {
+    rtc_gpio_deinit(static_cast<gpio_num_t>(b.pin));  // set up for the wake
+    pinMode(b.pin, INPUT_PULLUP);
+    // The press that woke it (or is held at power-on) does nothing.
+    if (digitalRead(b.pin) == LOW) {
+      b.down = b.swallow = true;
+      b.longFired = true;  // no hold either
+      b.since = millis();
+    }
+  }
   ledcAttach(PIN_LCD_BL, 20000, 10);
   ledcWrite(PIN_LCD_BL, 0);
 
@@ -295,6 +309,38 @@ Battery battery() {
   const int p = b.present ? percentOf(b.mv) : 0;
   if (abs(p - b.percent) >= 2 || p == 0 || p == 100) b.percent = p;
   return b;
+}
+
+bool wokeFromSleep() { return esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_UNDEFINED; }
+
+bool usbHost() { return HWCDC::isPlugged(); }
+
+void deepSleep(uint32_t wakeAfterS) {
+  setBrightness(0);
+  esp_lcd_panel_disp_on_off(gPanel, false);
+  esp_lcd_panel_disp_sleep(gPanel, true);
+  if (gTouchOk) {  // CST816S deep sleep (register 0xA5 = 3); a reset wakes it
+    Wire.beginTransmission(kTouchAddr);
+    Wire.write(0xA5);
+    Wire.write(0x03);
+    Wire.endTransmission();
+  }
+  // A button still held would wake it at once.
+  const uint32_t t0 = millis();
+  while (millis() - t0 < 3000 && (digitalRead(PIN_BTN_PWR) == LOW || digitalRead(PIN_BTN_PLUS) == LOW)) delay(10);
+  gpio_hold_en(static_cast<gpio_num_t>(PIN_POWER_LATCH));  // stays on, on battery
+  gpio_deep_sleep_hold_en();
+  const uint64_t mask = (1ULL << PIN_BTN_PWR) | (1ULL << PIN_BTN_PLUS);
+  for (int pin : {PIN_BTN_PWR, PIN_BTN_PLUS}) {
+    rtc_gpio_pullup_en(static_cast<gpio_num_t>(pin));
+    rtc_gpio_pulldown_dis(static_cast<gpio_num_t>(pin));
+  }
+  esp_sleep_enable_ext1_wakeup_io(mask, ESP_EXT1_WAKEUP_ANY_LOW);
+  if (wakeAfterS) esp_sleep_enable_timer_wakeup(static_cast<uint64_t>(wakeAfterS) * 1000000ULL);
+  logf("Power", "deep sleep%s", wakeAfterS ? " (timer)" : "");
+  Serial.flush();
+  delay(50);
+  esp_deep_sleep_start();
 }
 
 void powerOff() {

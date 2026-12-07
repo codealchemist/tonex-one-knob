@@ -6,6 +6,7 @@
 #include <Preferences.h>
 #include <esp_mac.h>
 #include <esp_random.h>
+#include <esp_timer.h>
 #include <host/ble_gap.h>
 #include <host/ble_store.h>
 
@@ -45,6 +46,8 @@ bool gPairReq = false;
 Found gPairWith;
 uint32_t gPairCode = 0;
 bool gForgetReq = false;
+bool gSkipScan = false;            // the first try after a clean stop()
+std::atomic<bool> gStopped{false};
 
 std::atomic<uint32_t> gVersion{0};
 std::atomic<bool> gDropped{false};  // the link went down
@@ -123,6 +126,8 @@ bool encrypted() {
 // waits 30 s whatever timeout it is given, and an attempt started while the
 // hub still holds our previous link (the remote rebooted) hangs that long:
 // connecting only to a hub just seen makes a reconnect take seconds.
+constexpr uint32_t kConnectMs = 3000;
+
 bool hubInSight(const std::string& addr) {
   BLEScan* s = BLEDevice::getScan();
   s->setActiveScan(false);
@@ -140,11 +145,25 @@ bool hubInSight(const std::string& addr) {
 // service, subscribe. False with the reason in `why`.
 bool open(const std::string& addr, uint8_t type, bool pairing, uint32_t code, std::string& why) {
   gDropped = false;
-  if (!hubInSight(addr)) {
+  const bool skip = gSkipScan;
+  gSkipScan = false;
+  if (!skip && !hubInSight(addr)) {
     why = "Hub not found: is it powered and close by?";
     return false;
   }
-  if (!gClient->connect(BLEAddress(String(addr.c_str())), type, 6000)) {
+  // The library waits 30 s for a hub that isn't there, whatever timeout it
+  // is given: cancel the attempt after kConnectMs instead.
+  static esp_timer_handle_t cancel = nullptr;
+  if (!cancel) {
+    esp_timer_create_args_t t = {};
+    t.callback = [](void*) { ble_gap_conn_cancel(); };  // no-op once connected
+    t.name = "connect cancel";
+    esp_timer_create(&t, &cancel);
+  }
+  esp_timer_start_once(cancel, kConnectMs * 1000ULL);
+  const bool connected = gClient->connect(BLEAddress(String(addr.c_str())), type, kConnectMs);
+  esp_timer_stop(cancel);
+  if (!connected) {
     why = "Hub not found: is it powered and close by?";
     return false;
   }
@@ -237,6 +256,10 @@ void doForget() {
 void task(void*) {
   uint32_t retryAt = 0;
   while (true) {
+    if (gStopped) {
+      delay(50);
+      continue;
+    }
     bool scanReq, pairReq, forgetReq;
     Found pairWith;
     uint32_t code;
@@ -286,7 +309,8 @@ void task(void*) {
 
 }  // namespace
 
-void start() {
+void start(bool fresh) {
+  gSkipScan = fresh;
   gLock = xSemaphoreCreateMutex();
   gSendLock = xSemaphoreCreateMutex();
   loadHub();
@@ -308,6 +332,14 @@ void start() {
   gPhase = gHubAddr.empty() ? Phase::NoHub : Phase::Connecting;
   logf(TAG, "Bluetooth as \"%s\", %s", name, gHubAddr.empty() ? "no hub paired" : ("hub " + gHubName).c_str());
   xTaskCreatePinnedToCore(task, "link", 8192, nullptr, 2, nullptr, 1);
+}
+
+void stop() {
+  gStopped = true;
+  delay(100);  // the task sees it (an attempt in progress ends first)
+  dropLink();
+  for (int i = 0; i < 50 && gClient && gClient->isConnected(); i++) delay(10);
+  logf(TAG, "link stopped");
 }
 
 Phase phase() {

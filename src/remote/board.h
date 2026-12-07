@@ -23,6 +23,11 @@ Button pollButtons();
 uint32_t idleMs();
 void setAsleep(bool asleep);
 void powerOff();
+// Deep sleep: screen and touch off, the power latch held; PWR or PLUS wakes
+// it (a restart). `wakeAfterS` > 0 also wakes it then (tests).
+void deepSleep(uint32_t wakeAfterS = 0);
+bool wokeFromSleep();  // this start is a wake from deepSleep()
+bool usbHost();        // plugged into a computer (its console in use)
 
 struct Battery {
   bool present;   // false: no battery (reads near 0 V), on USB power

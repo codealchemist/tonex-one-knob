@@ -36,7 +36,7 @@ constexpr int W = board::kScreenW, H = board::kScreenH;
 constexpr int kHeaderH = 42;
 
 enum class Scr : uint8_t {
-  Connect, Keypad, Main, Picker, Preset, Block, Param, Volume, Settings, Brightness, DimAfter, OffAfter,
+  Connect, Keypad, Main, Picker, Preset, Block, Param, Volume, Settings, Brightness, DimAfter, OffAfter, SleepAfter,
   Buttons, ButtonPick
 };
 Scr gScr = Scr::Connect;
@@ -55,6 +55,7 @@ Scr parentOf(Scr s) {
     case Scr::Brightness:
     case Scr::DimAfter:
     case Scr::OffAfter:
+    case Scr::SleepAfter:
     case Scr::Buttons: return Scr::Settings;
     case Scr::ButtonPick: return Scr::Buttons;
     default: return Scr::Main;
@@ -100,7 +101,8 @@ void setBrightness(float v) {
 
 constexpr uint16_t kDimSecs[] = {0, 15, 30, 60, 120, 300};
 constexpr uint16_t kOffSecs[] = {0, 60, 120, 300, 600, 1800};
-constexpr int kDimDefault = 3, kOffDefault = 3;  // 1 min, 5 min
+constexpr uint16_t kSleepSecs[] = {0, 900, 1800, 3600, 7200};
+constexpr int kDimDefault = 3, kOffDefault = 3, kSleepDefault = 2;  // 1 min, 5 min, 30 min
 
 remote::Def choiceDef(const char* name, const uint16_t* secs, size_t n) {
   remote::Def d;
@@ -114,6 +116,7 @@ remote::Def choiceDef(const char* name, const uint16_t* secs, size_t n) {
     char t[16];
     if (!secs[i]) snprintf(t, sizeof t, "Never");
     else if (secs[i] < 60) snprintf(t, sizeof t, "%u s", secs[i]);
+    else if (secs[i] >= 3600) snprintf(t, sizeof t, "%u h", secs[i] / 3600);
     else snprintf(t, sizeof t, "%u min", secs[i] / 60);
     d.options.push_back(t);
   }
@@ -121,13 +124,15 @@ remote::Def choiceDef(const char* name, const uint16_t* secs, size_t n) {
 }
 const remote::Def kDimAfter = choiceDef("Dim after", kDimSecs, sizeof kDimSecs / sizeof *kDimSecs);
 const remote::Def kOffAfter = choiceDef("Screen off after", kOffSecs, sizeof kOffSecs / sizeof *kOffSecs);
-float gDimAfter = kDimDefault, gOffAfter = kOffDefault;  // indexes into the lists
+const remote::Def kSleepAfter = choiceDef("Sleep after", kSleepSecs, sizeof kSleepSecs / sizeof *kSleepSecs);
+float gDimAfter = kDimDefault, gOffAfter = kOffDefault, gSleepAfter = kSleepDefault;  // indexes into the lists
 
 void loadSaver() {
   Preferences p;
   p.begin("remoteui", true);
   gDimAfter = kDimAfter.snap(p.getUChar("dim", kDimDefault));
   gOffAfter = kOffAfter.snap(p.getUChar("off", kOffDefault));
+  gSleepAfter = kSleepAfter.snap(p.getUChar("sleep", kSleepDefault));
   p.end();
 }
 
@@ -224,6 +229,14 @@ Lit gLit = Lit::Awake;
 // or dark. The press that wakes it only wakes it (board::setAsleep).
 void screenSaver() {
   const uint32_t idle = board::idleMs();
+  // Deep sleep after a long while untouched: Bluetooth off, about nothing
+  // drawn; PWR or PLUS wakes it (a restart that reconnects in about 1 s).
+  // Not while plugged into a computer (its console).
+  const uint32_t sleepMs = kSleepSecs[static_cast<int>(gSleepAfter)] * 1000u;
+  if (sleepMs && idle >= sleepMs && !board::usbHost()) {
+    hublink::stop();
+    board::deepSleep();
+  }
   const uint32_t dimMs = kDimSecs[static_cast<int>(gDimAfter)] * 1000u;
   const uint32_t offMs = kOffSecs[static_cast<int>(gOffAfter)] * 1000u;
   const Lit want = offMs && idle >= offMs ? Lit::Off : dimMs && idle >= dimMs ? Lit::Dim : Lit::Awake;
@@ -766,7 +779,7 @@ void refreshBlock() {
 // the master volume (gEdId < 0). Range: big value, slider, -/+ one step.
 
 int gEdId = -1;  // a parameter; -1 master volume, -2 screen brightness, -3/-4 dim/off times
-constexpr int kEdVolume = -1, kEdBrightness = -2, kEdDim = -3, kEdOff = -4, kEdButton = -5;
+constexpr int kEdVolume = -1, kEdBrightness = -2, kEdDim = -3, kEdOff = -4, kEdButton = -5, kEdSleep = -6;
 struct EditorUi {
   lv_obj_t* value;
   lv_obj_t* slider;
@@ -783,6 +796,7 @@ const remote::Def* edDef() {
   if (gEdId == kEdDim) return &kDimAfter;
   if (gEdId == kEdOff) return &kOffAfter;
   if (gEdId == kEdButton) return &kButtonDef[gButtonPick];
+  if (gEdId == kEdSleep) return &kSleepAfter;
   if (gEdId < 0) return &m.volumeRange;
   return gEdId < static_cast<int>(m.defs.size()) ? &m.defs[gEdId] : nullptr;
 }
@@ -793,6 +807,7 @@ float edValue() {
   if (gEdId == kEdDim) return gDimAfter;
   if (gEdId == kEdOff) return gOffAfter;
   if (gEdId == kEdButton) return gButton[gButtonPick];
+  if (gEdId == kEdSleep) return gSleepAfter;
   if (gEdId < 0) return m.volume;
   return gEdId < static_cast<int>(m.values.size()) ? m.values[gEdId] : 0;
 }
@@ -802,6 +817,7 @@ void edSet(float v) {
   else if (gEdId == kEdDim) setSaver(gDimAfter, kDimAfter, "dim", v);
   else if (gEdId == kEdOff) setSaver(gOffAfter, kOffAfter, "off", v);
   else if (gEdId == kEdButton) setButton(gButtonPick, v);
+  else if (gEdId == kEdSleep) setSaver(gSleepAfter, kSleepAfter, "sleep", v);
   else if (gEdId == kEdVolume) remote::setVolume(v);
   else remote::setParam(gEdId, v);
 }
@@ -945,6 +961,7 @@ struct SettingsUi {
   lv_obj_t* brightLbl;
   lv_obj_t* dimLbl;
   lv_obj_t* offLbl;
+  lv_obj_t* sleepLbl;
   lv_obj_t* bat;
   lv_obj_t* pairStatus;
   lv_obj_t* pairBtn;
@@ -960,6 +977,7 @@ void buildSettings(lv_obj_t* scr) {
   rowButton(col, "", theme::kSurface2, [](lv_event_t*) { go(Scr::Brightness); }, 0, &gSet.brightLbl);
   rowButton(col, "", theme::kSurface2, [](lv_event_t*) { go(Scr::DimAfter); }, 0, &gSet.dimLbl);
   rowButton(col, "", theme::kSurface2, [](lv_event_t*) { go(Scr::OffAfter); }, 0, &gSet.offLbl);
+  rowButton(col, "", theme::kSurface2, [](lv_event_t*) { go(Scr::SleepAfter); }, 0, &gSet.sleepLbl);
   rowButton(col, LV_SYMBOL_KEYBOARD "  Buttons", theme::kSurface2, [](lv_event_t*) { go(Scr::Buttons); });
   gSet.bat = colText(col, FONT_S, theme::kText, "");
   const std::string about = "Hub: " + hublink::hubName() + "\nHub firmware " + (m.fw.empty() ? "?" : m.fw) +
@@ -1019,6 +1037,7 @@ void refreshSettings() {
   lv_label_set_text(gSet.brightLbl, (std::string(LV_SYMBOL_EYE_OPEN "  Brightness ") + kBrightness.format(gBrightness)).c_str());
   lv_label_set_text(gSet.dimLbl, (std::string(LV_SYMBOL_EYE_CLOSE "  Dim after ") + kDimAfter.format(gDimAfter)).c_str());
   lv_label_set_text(gSet.offLbl, (std::string(LV_SYMBOL_POWER "  Off after ") + kOffAfter.format(gOffAfter)).c_str());
+  lv_label_set_text(gSet.sleepLbl, (std::string(LV_SYMBOL_BATTERY_EMPTY "  Sleep after ") + kSleepAfter.format(gSleepAfter)).c_str());
   if (m.pairKnown && m.pairFixed) lv_obj_remove_flag(gSet.pairBtn, LV_OBJ_FLAG_HIDDEN);
   else lv_obj_add_flag(gSet.pairBtn, LV_OBJ_FLAG_HIDDEN);
   lv_label_set_text(gSet.pairBtnLbl, open ? "Stop pairing" : "Pair a new device");
@@ -1049,6 +1068,7 @@ void build() {
     case Scr::Brightness: gEdId = kEdBrightness; buildEditor(scr); break;
     case Scr::DimAfter: gEdId = kEdDim; buildEditor(scr); break;
     case Scr::OffAfter: gEdId = kEdOff; buildEditor(scr); break;
+    case Scr::SleepAfter: gEdId = kEdSleep; buildEditor(scr); break;
     case Scr::Buttons: buildButtons(scr); break;
     case Scr::ButtonPick: gEdId = kEdButton; buildEditor(scr); break;
     case Scr::Settings: buildSettings(scr); break;
@@ -1080,6 +1100,7 @@ void refresh() {
     case Scr::Brightness:
     case Scr::DimAfter:
     case Scr::OffAfter:
+    case Scr::SleepAfter:
     case Scr::ButtonPick: refreshEditor(); break;
     case Scr::Settings: refreshSettings(); break;
     default: break;
@@ -1090,7 +1111,7 @@ void refresh() {
 
 void debugStep(int dir) {
   if (gScr != Scr::Param && gScr != Scr::Volume && gScr != Scr::Brightness && gScr != Scr::DimAfter &&
-      gScr != Scr::OffAfter && gScr != Scr::ButtonPick)
+      gScr != Scr::OffAfter && gScr != Scr::ButtonPick && gScr != Scr::SleepAfter)
     return;
   const remote::Def* d = edDef();
   if (d) edSet(edValue() + dir * d->step);
@@ -1099,8 +1120,13 @@ void debugStep(int dir) {
 void debugValue() {
   const remote::Def* d = edDef();
   if ((gScr == Scr::Param || gScr == Scr::Volume || gScr == Scr::Brightness || gScr == Scr::DimAfter ||
-       gScr == Scr::OffAfter || gScr == Scr::ButtonPick) && d)
+       gScr == Scr::OffAfter || gScr == Scr::ButtonPick || gScr == Scr::SleepAfter) && d)
     logf("UI", "%s = %s", gScr == Scr::Volume ? "volume" : d->name.c_str(), d->format(edValue()).c_str());
+}
+
+void debugSleep() {
+  hublink::stop();
+  board::deepSleep(10);
 }
 
 void debugAction(int i) {
@@ -1129,6 +1155,7 @@ void debugGo(int screen) {
     case 11: go(Scr::OffAfter); break;
     case 12: go(Scr::Buttons); break;
     case 13: gButtonPick = 3; go(Scr::ButtonPick); break;  // PLUS hold
+    case 14: go(Scr::SleepAfter); break;
     case 8:  // a select: the amp model, or the first select there is
       gParam = -1;
       for (size_t i = 0; i < m.defs.size() && gParam < 0; i++)

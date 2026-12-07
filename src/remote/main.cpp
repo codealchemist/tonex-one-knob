@@ -18,7 +18,7 @@ void setup() {
   logInit();
   board::init();  // early: it holds the battery power on
   logf("main", "ToneX Remote %s on ESP32-S3-Touch-LCD-1.54", FW_VERSION);
-  hublink::start();
+  hublink::start(board::wokeFromSleep());
   ui::init();
 }
 
@@ -54,6 +54,8 @@ void loop() {
     if (ch >= '1' && ch <= '9') ui::debugGo(ch - '0');
     if (ch == '+' || ch == '-') ui::debugStep(ch == '+' ? 1 : -1);
     if (ch == '?') ui::debugValue();
+    if (ch == 'S') ui::debugGo(14);  // the sleep list; 'Z' sleeps now for 10 s
+    if (ch == 'Z') ui::debugSleep();
     if (ch == 'K') ui::debugGo(12);  // the Buttons screen; 'L' the PLUS hold list
     if (ch == 'L') ui::debugGo(13);
     if (ch >= 'w' && ch <= 'z') ui::debugAction(ch - 'w');  // BOOT press/hold, PLUS press/hold

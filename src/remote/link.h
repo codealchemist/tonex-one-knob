@@ -26,7 +26,11 @@ struct Found {
   int rssi;
 };
 
-void start();  // the link task; connects to the paired hub if there is one
+// The link task; connects to the paired hub if there is one. After a
+// stop() (a wake from deep sleep, `fresh`), the first try connects without
+// scanning first: the hub already let the old link go.
+void start(bool fresh = false);
+void stop();  // disconnects cleanly (before deep sleep); no reconnecting
 
 Phase phase();
 // What's going on, or why the last attempt failed, for the screen.

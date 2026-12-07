@@ -14,5 +14,7 @@ void debugStep(int dir);
 void debugValue();
 // Console: as if BOOT press (0), BOOT hold (1), PLUS press (2), PLUS hold (3).
 void debugAction(int i);
+// Console: deep sleep now, waking after 10 s (or on PWR / PLUS).
+void debugSleep();
 
 }  // namespace ui
