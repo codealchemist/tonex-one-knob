@@ -391,6 +391,26 @@ void buildConnect(lv_obj_t* scr) {
                       : ph == hublink::Phase::Connecting ? hub.c_str()
                                                          : "Pair with a hub";
   lv_obj_t* col = column(scr, 6);
+  // Bluetooth, pulsing while it works on it; amber while the last try failed.
+  const bool working = ph != hublink::Phase::NoHub;
+  const uint32_t iconCol = ph == hublink::Phase::Connecting && !hublink::problem().empty() ? theme::kWarn
+                           : working                                                       ? theme::kAccent
+                                                                                           : theme::kMuted;
+  lv_obj_t* icon = colText(col, FONT_XXL, iconCol, LV_SYMBOL_BLUETOOTH);
+  lv_obj_set_style_text_align(icon, LV_TEXT_ALIGN_CENTER, 0);
+  if (working) {
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, icon);
+    lv_anim_set_values(&a, LV_OPA_30, LV_OPA_COVER);
+    lv_anim_set_duration(&a, 900);
+    lv_anim_set_playback_duration(&a, 900);
+    lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
+    lv_anim_set_exec_cb(&a, [](void* o, int32_t v) {
+      lv_obj_set_style_opa(static_cast<lv_obj_t*>(o), static_cast<lv_opa_t>(v), 0);
+    });
+    lv_anim_start(&a);
+  }
   lv_obj_t* t = colText(col, FONT_L, theme::kText, title);
   lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
   lv_obj_set_height(t, lv_font_get_line_height(FONT_L));
