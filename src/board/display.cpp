@@ -147,8 +147,8 @@ void displayInit(bool flipped, uint8_t colorMode) {
   lv_obj_set_style_bg_color(lv_screen_active(), lv_color_black(), 0);
   lv_refr_now(gDisp);
   esp_lcd_panel_disp_on_off(gPanel, true);
-  logf("Display", "ST7789 %dx%d landscape%s, SPI %lu MHz", kScreenW, kScreenH, flipped ? " (flipped)" : "",
-       static_cast<unsigned long>(kSpiHz / 1000000));
+  logf("Display", "ST7789 %dx%d landscape%s, SPI %lu MHz, colour mode %d", kScreenW, kScreenH,
+       flipped ? " (flipped)" : "", static_cast<unsigned long>(kSpiHz / 1000000), gColorMode + 1);
 }
 
 void displayTick() { lv_timer_handler(); }

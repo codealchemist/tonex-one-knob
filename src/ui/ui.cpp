@@ -1340,7 +1340,8 @@ void updateLed() {
   if (c == shown) return;
   shown = c;
   logf("led", "#%06lX", static_cast<unsigned long>(c));
-  rgbLedWrite(PIN_RGB_LED, (c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF);
+  // This board's LED takes RGB, not the WS2812B's usual GRB (red showed green).
+  rgbLedWriteOrdered(PIN_RGB_LED, LED_COLOR_ORDER_RGB, (c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF);
 }
 
 }  // namespace
