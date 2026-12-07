@@ -35,7 +35,9 @@ using remote::model;
 constexpr int W = board::kScreenW, H = board::kScreenH;
 constexpr int kHeaderH = 42;
 
-enum class Scr : uint8_t { Connect, Keypad, Main, Picker, Preset, Block, Param, Volume, Settings, Brightness };
+enum class Scr : uint8_t {
+  Connect, Keypad, Main, Picker, Preset, Block, Param, Volume, Settings, Brightness, DimAfter, OffAfter
+};
 Scr gScr = Scr::Connect;
 bool gDirty = true;  // rebuild the screen
 int gPickSlot = 0;   // Picker: the slot to load into
@@ -49,7 +51,9 @@ Scr parentOf(Scr s) {
   switch (s) {
     case Scr::Block: return Scr::Preset;
     case Scr::Param: return Scr::Block;
-    case Scr::Brightness: return Scr::Settings;
+    case Scr::Brightness:
+    case Scr::DimAfter:
+    case Scr::OffAfter: return Scr::Settings;
     default: return Scr::Main;
   }
 }
@@ -87,6 +91,70 @@ void setBrightness(float v) {
   p.begin("remoteui", false);
   p.putUChar("bright", static_cast<uint8_t>(v));
   p.end();
+}
+
+// ---- screen saver: dim, then dark, after a while untouched ----
+
+constexpr uint16_t kDimSecs[] = {0, 15, 30, 60, 120, 300};
+constexpr uint16_t kOffSecs[] = {0, 60, 120, 300, 600, 1800};
+constexpr int kDimDefault = 3, kOffDefault = 3;  // 1 min, 5 min
+
+remote::Def choiceDef(const char* name, const uint16_t* secs, size_t n) {
+  remote::Def d;
+  d.name = name;
+  d.kind = remote::Kind::Select;
+  d.min = 0;
+  d.max = static_cast<float>(n - 1);
+  d.step = 1;
+  d.decimals = 0;
+  for (size_t i = 0; i < n; i++) {
+    char t[16];
+    if (!secs[i]) snprintf(t, sizeof t, "Never");
+    else if (secs[i] < 60) snprintf(t, sizeof t, "%u s", secs[i]);
+    else snprintf(t, sizeof t, "%u min", secs[i] / 60);
+    d.options.push_back(t);
+  }
+  return d;
+}
+const remote::Def kDimAfter = choiceDef("Dim after", kDimSecs, sizeof kDimSecs / sizeof *kDimSecs);
+const remote::Def kOffAfter = choiceDef("Screen off after", kOffSecs, sizeof kOffSecs / sizeof *kOffSecs);
+float gDimAfter = kDimDefault, gOffAfter = kOffDefault;  // indexes into the lists
+
+void loadSaver() {
+  Preferences p;
+  p.begin("remoteui", true);
+  gDimAfter = kDimAfter.snap(p.getUChar("dim", kDimDefault));
+  gOffAfter = kOffAfter.snap(p.getUChar("off", kOffDefault));
+  p.end();
+}
+
+void setSaver(float& field, const remote::Def& d, const char* key, float v) {
+  v = d.snap(v);
+  if (v == field) return;
+  field = v;
+  gBrightnessSeq++;  // the open list redraws
+  Preferences p;
+  p.begin("remoteui", false);
+  p.putUChar(key, static_cast<uint8_t>(v));
+  p.end();
+}
+
+enum class Lit : uint8_t { Awake, Dim, Off };
+Lit gLit = Lit::Awake;
+
+// From how long it has been untouched: full, dimmed (a quarter, at least 3 %)
+// or dark. The press that wakes it only wakes it (board::setAsleep).
+void screenSaver() {
+  const uint32_t idle = board::idleMs();
+  const uint32_t dimMs = kDimSecs[static_cast<int>(gDimAfter)] * 1000u;
+  const uint32_t offMs = kOffSecs[static_cast<int>(gOffAfter)] * 1000u;
+  const Lit want = offMs && idle >= offMs ? Lit::Off : dimMs && idle >= dimMs ? Lit::Dim : Lit::Awake;
+  if (want == gLit) return;
+  gLit = want;
+  board::setAsleep(want != Lit::Awake);
+  const int full = static_cast<int>(gBrightness);
+  board::setBrightness(static_cast<uint8_t>(want == Lit::Off ? 0 : want == Lit::Dim ? std::max(3, full / 4) : full));
+  logf("UI", "screen %s", want == Lit::Off ? "off" : want == Lit::Dim ? "dimmed" : "on");
 }
 
 // ---- helpers ----
@@ -619,8 +687,8 @@ void refreshBlock() {
 // The same editor for both: a parameter of the live preset (gEdId >= 0) or
 // the master volume (gEdId < 0). Range: big value, slider, -/+ one step.
 
-int gEdId = -1;  // a parameter; -1 master volume, -2 screen brightness
-constexpr int kEdVolume = -1, kEdBrightness = -2;
+int gEdId = -1;  // a parameter; -1 master volume, -2 screen brightness, -3/-4 dim/off times
+constexpr int kEdVolume = -1, kEdBrightness = -2, kEdDim = -3, kEdOff = -4;
 struct EditorUi {
   lv_obj_t* value;
   lv_obj_t* slider;
@@ -634,6 +702,8 @@ uint32_t gSliderSent = 0;
 const remote::Def* edDef() {
   const auto& m = model();
   if (gEdId == kEdBrightness) return &kBrightness;
+  if (gEdId == kEdDim) return &kDimAfter;
+  if (gEdId == kEdOff) return &kOffAfter;
   if (gEdId < 0) return &m.volumeRange;
   return gEdId < static_cast<int>(m.defs.size()) ? &m.defs[gEdId] : nullptr;
 }
@@ -641,12 +711,16 @@ const remote::Def* edDef() {
 float edValue() {
   const auto& m = model();
   if (gEdId == kEdBrightness) return gBrightness;
+  if (gEdId == kEdDim) return gDimAfter;
+  if (gEdId == kEdOff) return gOffAfter;
   if (gEdId < 0) return m.volume;
   return gEdId < static_cast<int>(m.values.size()) ? m.values[gEdId] : 0;
 }
 
 void edSet(float v) {
   if (gEdId == kEdBrightness) setBrightness(v);
+  else if (gEdId == kEdDim) setSaver(gDimAfter, kDimAfter, "dim", v);
+  else if (gEdId == kEdOff) setSaver(gOffAfter, kOffAfter, "off", v);
   else if (gEdId == kEdVolume) remote::setVolume(v);
   else remote::setParam(gEdId, v);
 }
@@ -679,7 +753,7 @@ void onSlider(lv_event_t* e) {
 void buildEditor(lv_obj_t* scr) {
   gEd = EditorUi();
   const remote::Def* d = edDef();
-  const bool volume = gEdId == kEdVolume, bright = gEdId == kEdBrightness, local = volume || bright;
+  const bool volume = gEdId == kEdVolume, bright = gEdId == kEdBrightness, local = gEdId < 0;
   std::string title = volume ? "Master volume" : d ? d->name : "Parameter";
   const auto& m = model();
   if (!local && gBlock < static_cast<int>(m.blocks.size())) title = m.blocks[gBlock].name + ": " + title;
@@ -773,6 +847,8 @@ void refreshEditor() {
 
 struct SettingsUi {
   lv_obj_t* brightLbl;
+  lv_obj_t* dimLbl;
+  lv_obj_t* offLbl;
   lv_obj_t* bat;
   lv_obj_t* pairStatus;
   lv_obj_t* pairBtn;
@@ -786,6 +862,8 @@ void buildSettings(lv_obj_t* scr) {
   const auto& m = model();
   lv_obj_t* col = column(scr, kHeaderH);
   rowButton(col, "", theme::kSurface2, [](lv_event_t*) { go(Scr::Brightness); }, 0, &gSet.brightLbl);
+  rowButton(col, "", theme::kSurface2, [](lv_event_t*) { go(Scr::DimAfter); }, 0, &gSet.dimLbl);
+  rowButton(col, "", theme::kSurface2, [](lv_event_t*) { go(Scr::OffAfter); }, 0, &gSet.offLbl);
   gSet.bat = colText(col, FONT_S, theme::kText, "");
   const std::string about = "Hub: " + hublink::hubName() + "\nHub firmware " + (m.fw.empty() ? "?" : m.fw) +
                             ", remote " + FW_VERSION;
@@ -842,6 +920,8 @@ void refreshSettings() {
   }
   lv_label_set_text(gSet.pairStatus, b);
   lv_label_set_text(gSet.brightLbl, (std::string(LV_SYMBOL_EYE_OPEN "  Brightness ") + kBrightness.format(gBrightness)).c_str());
+  lv_label_set_text(gSet.dimLbl, (std::string(LV_SYMBOL_EYE_CLOSE "  Dim after ") + kDimAfter.format(gDimAfter)).c_str());
+  lv_label_set_text(gSet.offLbl, (std::string(LV_SYMBOL_POWER "  Off after ") + kOffAfter.format(gOffAfter)).c_str());
   if (m.pairKnown && m.pairFixed) lv_obj_remove_flag(gSet.pairBtn, LV_OBJ_FLAG_HIDDEN);
   else lv_obj_add_flag(gSet.pairBtn, LV_OBJ_FLAG_HIDDEN);
   lv_label_set_text(gSet.pairBtnLbl, open ? "Stop pairing" : "Pair a new device");
@@ -870,6 +950,8 @@ void build() {
     case Scr::Param: gEdId = gParam; buildEditor(scr); break;
     case Scr::Volume: gEdId = kEdVolume; buildEditor(scr); break;
     case Scr::Brightness: gEdId = kEdBrightness; buildEditor(scr); break;
+    case Scr::DimAfter: gEdId = kEdDim; buildEditor(scr); break;
+    case Scr::OffAfter: gEdId = kEdOff; buildEditor(scr); break;
     case Scr::Settings: buildSettings(scr); break;
   }
   gDirty = false;
@@ -896,7 +978,9 @@ void refresh() {
     case Scr::Block: refreshBlock(); break;
     case Scr::Param:
     case Scr::Volume:
-    case Scr::Brightness: refreshEditor(); break;
+    case Scr::Brightness:
+    case Scr::DimAfter:
+    case Scr::OffAfter: refreshEditor(); break;
     case Scr::Settings: refreshSettings(); break;
     default: break;
   }
@@ -905,14 +989,17 @@ void refresh() {
 }  // namespace
 
 void debugStep(int dir) {
-  if (gScr != Scr::Param && gScr != Scr::Volume && gScr != Scr::Brightness) return;
+  if (gScr != Scr::Param && gScr != Scr::Volume && gScr != Scr::Brightness && gScr != Scr::DimAfter &&
+      gScr != Scr::OffAfter)
+    return;
   const remote::Def* d = edDef();
   if (d) edSet(edValue() + dir * d->step);
 }
 
 void debugValue() {
   const remote::Def* d = edDef();
-  if ((gScr == Scr::Param || gScr == Scr::Volume || gScr == Scr::Brightness) && d)
+  if ((gScr == Scr::Param || gScr == Scr::Volume || gScr == Scr::Brightness || gScr == Scr::DimAfter ||
+       gScr == Scr::OffAfter) && d)
     logf("UI", "%s = %s", gScr == Scr::Volume ? "volume" : d->name.c_str(), d->format(edValue()).c_str());
 }
 
@@ -934,6 +1021,8 @@ void debugGo(int screen) {
     case 6: go(Scr::Settings); break;
     case 7: gPickSlot = m.current; go(Scr::Picker); break;
     case 9: go(Scr::Brightness); break;
+    case 10: go(Scr::DimAfter); break;
+    case 11: go(Scr::OffAfter); break;
     case 8:  // a select: the amp model, or the first select there is
       gParam = -1;
       for (size_t i = 0; i < m.defs.size() && gParam < 0; i++)
@@ -950,6 +1039,7 @@ void init() {
   go(hublink::phase() == hublink::Phase::Online ? Scr::Main : Scr::Connect);
   build();
   loadBrightness();
+  loadSaver();
   board::setBrightness(static_cast<uint8_t>(gBrightness));
 }
 
@@ -996,6 +1086,7 @@ void loop() {
     default: break;
   }
 
+  screenSaver();
   if (gDirty) build();
   refresh();
   if (gDirty) build();  // a refresh found the screen out of date

@@ -298,15 +298,19 @@ reconnects by itself.
   parameter opens full screen: value, slider, and -/+ one step, or the
   list of choices.
 - **Volume:** full screen, with a slider and -/+ one step (0.1).
-- **Settings:** screen brightness (10-100 %, kept across restarts), the hub's pairing (Pair a new device / Stop pairing),
+- **Settings:** screen brightness (10-100 %), dim after (default 1 min)
+  and screen off after (default 5 min), all kept across restarts; the
+  hub's pairing (Pair a new device / Stop pairing),
   pair another hub, forget this hub.
+- **Waking:** a touch or a button press wakes a dimmed or dark screen
+  and does nothing else (holding PWR still powers off).
 - **Buttons:** PLUS next slot, BOOT bypass, PWR back (hold: power off on
   battery).
 
 Its console (115200), for tests: `h` find hubs, `p` and six digits pair
 with the first one found, `f` forget the hub, `n` next slot, `b` bypass,
 `v` volume up, `m` show the state, `1`-`9` open a screen (`9` brightness), `+` `-` press the
-open editor's buttons, `?` log its value, `c` the battery, `s` screenshot (for
+open editor's buttons, `?` log its value, `c` the battery, `D` `O` the dim and screen-off lists, `s` screenshot (for
 `tools/screenshot.py`), `r` reboot.
 
 Protocol unit tests run on the computer, no board needed:

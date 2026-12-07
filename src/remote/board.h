@@ -17,6 +17,11 @@ void init();  // power latch first, then screen (LVGL display) and touch (LVGL p
 void tick();  // LVGL timers and refresh; call often from loop()
 void setBrightness(uint8_t percent);
 Button pollButtons();
+// Screen saver support. idleMs(): since the last touch or button press.
+// While asleep (dimmed or dark) the press that wakes it only wakes it: the
+// touch never reaches the screen, a button gives no event.
+uint32_t idleMs();
+void setAsleep(bool asleep);
 void powerOff();
 
 struct Battery {

@@ -48,6 +48,10 @@ uint32_t tickCb() { return millis(); }
 
 // CST816S: registers 0x01.. gesture, fingers, X (12 bit), Y (12 bit). It
 // sleeps between touches and may not answer then: that reads as "no touch".
+volatile uint32_t gLastActivity = 0;
+bool gAsleep = false;
+bool gSwallowTouch = false;  // the touch that woke the screen, until lifted
+
 void touchRead(lv_indev_t*, lv_indev_data_t* d) {
   static int16_t lastX = 0, lastY = 0;
   d->state = LV_INDEV_STATE_RELEASED;
@@ -60,7 +64,13 @@ void touchRead(lv_indev_t*, lv_indev_data_t* d) {
   if (Wire.requestFrom(kTouchAddr, static_cast<uint8_t>(5)) != 5) return;
   const uint8_t fingers = Wire.read();
   const uint8_t xh = Wire.read(), xl = Wire.read(), yh = Wire.read(), yl = Wire.read();
-  if ((fingers & 0x0F) == 0) return;
+  if ((fingers & 0x0F) == 0) {
+    gSwallowTouch = false;
+    return;
+  }
+  gLastActivity = millis();
+  if (gAsleep) gSwallowTouch = true;
+  if (gSwallowTouch) return;  // reads as no touch
   lastX = std::min<int>(kScreenW - 1, ((xh & 0x0F) << 8) | xl);
   lastY = std::min<int>(kScreenH - 1, ((yh & 0x0F) << 8) | yl);
   d->point.x = lastX;
@@ -88,6 +98,7 @@ void touchInit() {
 struct Btn {
   int pin;
   bool down = false, longFired = false;
+  bool swallow = false;  // pressed while asleep: no short press (a hold still counts)
   uint32_t since = 0;
 };
 Btn gBtns[3] = {{PIN_BTN_BOOT}, {PIN_BTN_PWR}, {PIN_BTN_PLUS}};
@@ -153,6 +164,9 @@ void init() {
 
 void tick() { lv_timer_handler(); }
 
+uint32_t idleMs() { return millis() - gLastActivity; }
+void setAsleep(bool asleep) { gAsleep = asleep; }
+
 void setBrightness(uint8_t percent) {
   if (percent > 100) percent = 100;
   ledcWrite(PIN_LCD_BL, (1023u * percent) / 100);
@@ -169,12 +183,14 @@ Button pollButtons() {
       b.down = true;
       b.longFired = false;
       b.since = now;
+      b.swallow = gAsleep;  // it only wakes the screen
+      gLastActivity = now;
     } else if (down && !b.longFired && now - b.since >= kLongMs) {
       b.longFired = true;
-      return kLong[i];
+      return kLong[i];  // held on purpose, even to wake
     } else if (!down && b.down) {
       b.down = false;
-      if (!b.longFired && now - b.since >= 30) return kShort[i];
+      if (!b.longFired && !b.swallow && now - b.since >= 30) return kShort[i];
     }
   }
   return Button::None;
